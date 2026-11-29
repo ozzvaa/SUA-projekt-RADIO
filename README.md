@@ -1,19 +1,21 @@
 # SUA project — Radiopostaje
 
-Group: *RADIOlogNIKI*
+Group: _RADIOlogNIKI_
 
 ## Services and documentation
 
 The current Docker Compose setup starts the users service API and its MongoDB database. The Swagger UI is accessible at <http://localhost:9001/docs> .
 
 - **Users API (correct, live FastAPI documentation):** <http://localhost:9001/docs>
+- **Weather API (NestJS + PostgreSQL, live Swagger):** <http://localhost:9002/docs> — spec at <http://localhost:9002/openapi.yaml>
+- **Notifications API (NestJS + PostgreSQL, live Swagger):** <http://localhost:9003/docs> — spec at <http://localhost:9003/openapi.yaml>
 
 ## Setup
 
 ### Prerequisites
 
 - Docker with the Docker Compose plugin
-- A free host port `8081` for Swagger UI, `9001` for the users API, and `7001` for MongoDB (or adjust the corresponding values in `.env`)
+- A free host port `8081` for Swagger UI, `9001` for the users API, `7001` for MongoDB, `9002`/`7002` for the weather API and its PostgreSQL, `9003`/`7003` for the notifications API and its PostgreSQL (or adjust the corresponding values in `.env`)
 - Services should take ports from `9000` upwards, and databases from `7000` upwards.
 
 ### Start the project
@@ -43,7 +45,6 @@ The current Docker Compose setup starts the users service API and its MongoDB da
    To run them in the background, add `-d`: `docker compose up --build -d`.
 
 5. Open the documentation:
-
    - Users FastAPI docs: <http://localhost:9001/docs>
    - API specification overview: <http://localhost:8081>
 
@@ -61,11 +62,18 @@ This stops and removes the containers while preserving the MongoDB volume. To al
 
 The `.env.example` file lists the available settings:
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `SWAGGER_PORT` | `8081` | Host port for Swagger UI |
-| `USERS_API_PORT` | `9001` | Host port for the users FastAPI service |
-| `USERS_DATABASE_PORT` | `7001` | Host port for MongoDB |
-| `USERS_DATABASE_URL` | `mongodb://users-db:27017/users_db` | MongoDB URL used by the users service inside Docker |
-| `JWT_SECRET_KEY` | Set in `.env.example` for development | Secret used to sign users-service JWTs; replace it in `.env` |
-| `HASH_ALG` | `HS256` | JWT signing algorithm |
+| Variable                                              | Default                                                | Purpose                                                              |
+| ----------------------------------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------- |
+| `SWAGGER_PORT`                                        | `8081`                                                 | Host port for Swagger UI                                             |
+| `USERS_API_PORT`                                      | `9001`                                                 | Host port for the users FastAPI service                              |
+| `USERS_DATABASE_PORT`                                 | `7001`                                                 | Host port for MongoDB                                                |
+| `USERS_DATABASE_URL`                                  | `mongodb://users-db:27017/users_db`                    | MongoDB URL used by the users service inside Docker                  |
+| `JWT_SECRET_KEY`                                      | Set in `.env.example` for development                  | Secret used to sign users-service JWTs; replace it in `.env`         |
+| `HASH_ALG`                                            | `HS256`                                                | JWT signing algorithm                                                |
+| `WEATHER_API_PORT`                                    | `9002`                                                 | Host port for the weather service                                    |
+| `WEATHER_DATABASE_PORT`                               | `7002`                                                 | Host port for the weather PostgreSQL database                        |
+| `WEATHER_DATABASE_USER` / `_PASSWORD` / `_NAME`       | `weather` / `weather` / `weather_db`                   | PostgreSQL credentials                                               |
+| `NOTIFICATIONS_API_PORT`                              | `9003`                                                 | Host port for the notifications service                              |
+| `NOTIFICATIONS_DATABASE_PORT`                         | `7003`                                                 | Host port for the notifications PostgreSQL database                  |
+| `NOTIFICATIONS_DATABASE_USER` / `_PASSWORD` / `_NAME` | `notifications` / `notifications` / `notifications_db` | PostgreSQL credentials                                               |
+| `USERS_SERVICE_URL`                                   | `http://users-api:8000`                                | Where the weather and notifications services reach the users service |

@@ -8,13 +8,11 @@ services:
     networks:
       - sua-services-network
     environment:
-      URLS: '[{"url":"/specs/weather.yaml","name":"Weather"},{"url":"/specs/traffic.yaml","name":"Traffic"},{"url":"/specs/obituaries.yaml","name":"Obituaries"},{"url":"/specs/notifications.yaml","name":"Notifications"},{"url":"/specs/ads.yaml","name":"Advertisements"},{"url":"/specs/payments.yaml","name":"Payments"},{"url":"/specs/users.yaml","name":"Users"}]'
+      URLS: '[{"url":"http://localhost:${WEATHER_API_PORT:-9002}/openapi.json","name":"Weather"},{"url":"/specs/traffic.yaml","name":"Traffic"},{"url":"/specs/obituaries.yaml","name":"Obituaries"},{"url":"http://localhost:${NOTIFICATIONS_API_PORT:-9003}/openapi.json","name":"Notifications"},{"url":"/specs/ads.yaml","name":"Advertisements"},{"url":"/specs/payments.yaml","name":"Payments"},{"url":"/specs/users.yaml","name":"Users"}]'
       URLS_PRIMARY_NAME: Users
     volumes:
-      - ./services/weather/openapi.yaml:/usr/share/nginx/html/specs/weather.yaml:ro
       - ./services/traffic/openapi.yaml:/usr/share/nginx/html/specs/traffic.yaml:ro
       - ./services/obituaries/openapi.yaml:/usr/share/nginx/html/specs/obituaries.yaml:ro
-      - ./services/notifications/openapi.yaml:/usr/share/nginx/html/specs/notifications.yaml:ro
       - ./services/payments/openapi.yaml:/usr/share/nginx/html/specs/payments.yaml:ro
       - ./services/users/openapi.yaml:/usr/share/nginx/html/specs/users.yaml:ro
       - ./services/ads/openapi.yaml:/usr/share/nginx/html/specs/ads.yaml:ro
@@ -47,9 +45,93 @@ services:
     depends_on:
       users-db:
         condition: service_healthy
-  
+
+  weather-db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${WEATHER_DATABASE_USER:-weather}
+      POSTGRES_PASSWORD: ${WEATHER_DATABASE_PASSWORD:-weather}
+      POSTGRES_DB: ${WEATHER_DATABASE_NAME:-weather_db}
+    ports:
+      - "${WEATHER_DATABASE_PORT:-7002}:5432"
+    volumes:
+      - weather_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - sua-services-network
+
+  weather-api:
+    build: ./services/weather
+    restart: unless-stopped
+    environment:
+      DB_HOST: weather-db
+      DB_PORT: 5432
+      DB_USER: ${WEATHER_DATABASE_USER:-weather}
+      DB_PASSWORD: ${WEATHER_DATABASE_PASSWORD:-weather}
+      DB_NAME: ${WEATHER_DATABASE_NAME:-weather_db}
+      USERS_SERVICE_URL: ${USERS_SERVICE_URL:-http://users-api:8000}
+      PUBLIC_URL: http://localhost:${WEATHER_API_PORT:-9002}
+      CORS_ORIGINS: http://localhost:${SWAGGER_PORT:-8081}
+    ports:
+      - "${WEATHER_API_PORT:-9002}:8000"
+    networks:
+      - sua-services-network
+    depends_on:
+      weather-db:
+        condition: service_healthy
+      users-api:
+        condition: service_started
+
+  notifications-db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${NOTIFICATIONS_DATABASE_USER:-notifications}
+      POSTGRES_PASSWORD: ${NOTIFICATIONS_DATABASE_PASSWORD:-notifications}
+      POSTGRES_DB: ${NOTIFICATIONS_DATABASE_NAME:-notifications_db}
+    ports:
+      - "${NOTIFICATIONS_DATABASE_PORT:-7003}:5432"
+    volumes:
+      - notifications_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - sua-services-network
+
+  notifications-api:
+    build: ./services/notifications
+    restart: unless-stopped
+    environment:
+      DB_HOST: notifications-db
+      DB_PORT: 5432
+      DB_USER: ${NOTIFICATIONS_DATABASE_USER:-notifications}
+      DB_PASSWORD: ${NOTIFICATIONS_DATABASE_PASSWORD:-notifications}
+      DB_NAME: ${NOTIFICATIONS_DATABASE_NAME:-notifications_db}
+      USERS_SERVICE_URL: ${USERS_SERVICE_URL:-http://users-api:8000}
+      PUBLIC_URL: http://localhost:${NOTIFICATIONS_API_PORT:-9003}
+      CORS_ORIGINS: http://localhost:${SWAGGER_PORT:-8081}
+    ports:
+      - "${NOTIFICATIONS_API_PORT:-9003}:8000"
+    networks:
+      - sua-services-network
+    depends_on:
+      notifications-db:
+        condition: service_healthy
+      users-api:
+        condition: service_started
+
 volumes:
   mongo_data:
+  weather_postgres_data:
+  notifications_postgres_data:
 
 networks:
   sua-services-network:
