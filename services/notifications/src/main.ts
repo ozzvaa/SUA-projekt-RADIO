@@ -12,7 +12,7 @@ async function bootstrap() {
   app.enableCors({ origin: configService.get<string>('CORS_ORIGINS', 'http://localhost:8081') });
   app.enableShutdownHooks();
 
-  setupSwagger(app, configService.get<string>('PUBLIC_URL', 'http://localhost:9003'));
+  setupSwagger(app, configService.get<string>('PUBLIC_URL', 'http://localhost:9004'));
 
   await app.listen(configService.get<number>('PORT', 8000));
 }
