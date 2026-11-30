@@ -4,8 +4,8 @@ info:
   version: 1.0.0
   description: API for viewing and managing advertisements.
 servers:
-  - url: http://localhost:8080
-    description: Local API gateway
+  - url: http://localhost:9002
+    description: Ads API (gateway not yet implemented)
 tags:
   - name: Advertisements
 paths:
@@ -75,22 +75,28 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
-  /ads/publish/{ad_id}:
+  /ads/submit/{ad_id}:
     post:
       tags: [Advertisements]
       operationId: publishAd
       summary: Submit an owned advertisement for publishing
-      description: Starts a payment request. The advertisement becomes pending after the payments service accepts the request.
+      description: Creates or reuses a payment, starts a Stripe Checkout session, and makes the advertisement pending. A verified webhook later publishes it.
       security:
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/ResourceId'
       responses:
         '200':
-          description: Advertisement submitted and pending payment confirmation
+          description: Advertisement pending payment, with a Checkout link
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Ad' }
+              schema:
+                type: object
+                required: [ad, paymentId, checkoutUrl]
+                properties:
+                  ad: { $ref: '#/components/schemas/Ad' }
+                  paymentId: { type: string, format: uuid }
+                  checkoutUrl: { type: string, format: uri }
         '400':
           description: A valid cost class is required
           content:
@@ -102,7 +108,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '409':
-          description: Advertisement is not in draft status
+          description: Advertisement is neither draft nor pending
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }

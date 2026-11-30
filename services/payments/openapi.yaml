@@ -2,114 +2,212 @@ openapi: 3.1.0
 info:
   title: Payments API
   version: 1.0.0
-  description: API for creating payments, checking and updating their status.
+  description: Test-mode Checkout for ads and obituaries. Amounts are verified with the source service; only a verified provider webhook marks a payment paid.
 servers:
-  - url: http://localhost:8080
-    description: Local API gateway
-tags:
-  - name: Payments
-paths:
-  /payments:
-    post:
-      tags: [Payments]
-      operationId: createPayment
-      summary: Start a payment
-      description: Creates a payment request. The payment may remain pending until the provider confirms it.
-      requestBody:
-        required: true
-        content:
-          application/json: {}
-      responses:
-        "201":
-          description: Payment request created
-          content:
-            application/json: {}
-        "400":
-          description: Invalid payment data
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-  /payments/{id}:
-    get:
-      tags: [Payments]
-      operationId: getPayment
-      summary: Get payment status
-      parameters:
-        - $ref: "#/components/parameters/ResourceId"
-      responses:
-        "200":
-          description: Payment details and current status
-          content:
-            application/json: {}
-        "404":
-          description: Payment not found
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-    put:
-      tags: [Payments]
-      operationId: updatePayment
-      summary: Update payment data
-      parameters:
-        - $ref: "#/components/parameters/ResourceId"
-      responses:
-        "200":
-          description: Payment details updated
-          content:
-            application/json: {}
-        "400":
-          description: Invalid payment data
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-        "404":
-          description: Payment not found
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-    delete:
-      tags: [Payments]
-      operationId: deletePayment
-      summary: Delete a payment
-      parameters:
-        - $ref: '#/components/parameters/ResourceId'
-      responses:
-        '204':
-          description: Payments deleted
-        '404':
-          description: Payments not found
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-  /payments/webhook:
-    post:
-      tags: [Payments]
-      operationId: receivePaymentWebhook
-      summary: Receive a payment provider update
-      description: Endpoint called by the payment provider when a payment status changes.
-      requestBody:
-        required: true
-        content:
-          application/json: {}
-      responses:
-        "200":
-          description: Provider update received
-        "400":
-          description: Invalid webhook payload
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
+  - url: http://localhost:9005
+security:
+  - bearerAuth: []
 components:
-  parameters:
-    ResourceId:
-      name: id
-      in: path
-      required: true
-      schema: { type: string }
-      description: Payment identifier.
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    serviceKey:
+      type: apiKey
+      in: header
+      name: X-Service-Key
   schemas:
     Error:
       type: object
       required: [message]
       properties:
         message: { type: string }
+    Payment:
+      type: object
+      required: [id, source, sourceId, userId, amountCents, currency, status, checkoutAttempt, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        source: { type: string, enum: [ad, obituary] }
+        sourceId: { type: string }
+        userId: { type: string }
+        amountCents: { type: integer, minimum: 1 }
+        currency: { type: string, enum: [eur] }
+        status: { type: string, enum: [draft, creating, pending, paid, failed, canceled] }
+        checkoutAttempt: { type: integer }
+        sessionId: { type: string }
+        checkoutUrl: { type: string, format: uri }
+        billingDetails:
+          type: object
+          properties:
+            name: { type: string }
+            address: { type: string }
+        receiptEmail: { type: string, format: email }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+  parameters:
+    paymentId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+paths:
+  /health:
+    get:
+      security: []
+      summary: Process health
+      responses:
+        '200': { description: Process is running }
+  /payments:
+    get:
+      summary: List the authenticated user's payments (newest 100)
+      responses:
+        '200':
+          description: Payments
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Payment' }
+        '401': { description: Invalid user token }
+    post:
+      summary: Create or reuse a payment for a source draft
+      description: Called by ads or obituaries with the user's bearer token and a separate service key. Price and ownership come from the source service.
+      security:
+        - bearerAuth: []
+          serviceKey: []
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source, sourceId]
+              properties:
+                source: { type: string, enum: [ad, obituary] }
+                sourceId: { type: string }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '200':
+          description: Existing payment returned
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '403': { description: Draft owner or role mismatch }
+        '409': { description: Existing payment conflicts with current quote }
+  /payments/{id}:
+    parameters:
+      - $ref: '#/components/parameters/paymentId'
+    get:
+      summary: Get own payment and its status
+      responses:
+        '200':
+          description: Payment
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '404': { description: Payment not found or not owned }
+    delete:
+      summary: Cancel an unused draft without deleting its audit record
+      responses:
+        '204': { description: Draft canceled }
+        '409': { description: Payment is not a draft }
+  /payments/{id}/billing-details:
+    parameters:
+      - $ref: '#/components/parameters/paymentId'
+    put:
+      summary: Replace draft billing details
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, address]
+              properties:
+                name: { type: string, maxLength: 150 }
+                address: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '409': { description: Payment is not a draft }
+  /payments/{id}/receipt-email:
+    parameters:
+      - $ref: '#/components/parameters/paymentId'
+    put:
+      summary: Replace draft receipt email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '409': { description: Payment is not a draft }
+  /payments/{id}/checkout:
+    parameters:
+      - $ref: '#/components/parameters/paymentId'
+    post:
+      summary: Start or reuse a Checkout session
+      responses:
+        '200':
+          description: Checkout link
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [paymentId, checkoutUrl]
+                properties:
+                  paymentId: { type: string, format: uuid }
+                  checkoutUrl: { type: string, format: uri }
+        '409': { description: Payment is paid or checkout is in progress }
+    delete:
+      summary: Expire an open Checkout session
+      responses:
+        '204': { description: Session expired }
+        '409': { description: Session cannot be expired }
+  /payments/webhook:
+    post:
+      security: []
+      summary: Receive a Stripe signed event
+      description: Verifies Stripe-Signature against the raw request body. This route never accepts a user JWT instead of the signature.
+      parameters:
+        - name: Stripe-Signature
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        '200': { description: Event processed or already processed }
+        '400': { description: Invalid signature }
+  /internal/payments/{id}:
+    parameters:
+      - $ref: '#/components/parameters/paymentId'
+    get:
+      security:
+        - serviceKey: []
+      summary: Payment verification for source services
+      responses:
+        '200': { description: Payment status and source details }
+        '401': { description: Invalid service key }
+        '404': { description: Payment not found }
