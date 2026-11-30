@@ -8,6 +8,7 @@ import { ReportMapper } from './mappers/report.mapper';
 import { LocationRepository } from './repositories/location.repository';
 import { ReportRepository } from './repositories/report.repository';
 import { LocationService } from './services/location.service';
+import { NotificationsService } from './services/notifications.service';
 import { OpenMeteoService } from './services/open-meteo.service';
 import { ReportService } from './services/report.service';
 
@@ -16,6 +17,7 @@ import { ReportService } from './services/report.service';
   controllers: [LocationsController, ReportsController],
   providers: [
     OpenMeteoService,
+    NotificationsService,
     LocationService,
     ReportService,
     LocationRepository,

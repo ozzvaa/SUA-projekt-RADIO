@@ -26,6 +26,6 @@ export class AuthService {
     if (!response.ok) throw new UnauthorizedException('Invalid or expired token');
 
     const body = (await response.json()) as UsersAuthenticateResponse;
-    return { id: body.user_id, role: body.role };
+    return { id: body.user_id, role: body.role, token };
   }
 }

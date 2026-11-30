@@ -1,9 +1,14 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsMongoId } from 'class-validator';
-import { BroadcastNotificationRequest } from './broadcast-notification.request';
+import { IsEnum, IsNotEmpty, IsString } from 'class-validator';
+import { NotificationType } from '../../../../../libs/db/enums/notification-type.enum';
 
-export class CreateNotificationRequest extends BroadcastNotificationRequest {
-  @ApiProperty({ example: '665f1c2b9d3e4a0012345678' })
-  @IsMongoId()
-  userId: string;
+export class CreateNotificationRequest {
+  @ApiProperty({ enum: NotificationType, example: NotificationType.Weather })
+  @IsEnum(NotificationType)
+  type: NotificationType;
+
+  @ApiProperty({ example: 'Koper: 6.2 °C, wind 13 km/h, humidity 60%.' })
+  @IsString()
+  @IsNotEmpty()
+  content: string;
 }

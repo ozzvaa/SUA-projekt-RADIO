@@ -7,10 +7,10 @@ export class NotificationMapper {
   buildNotificationResponse(notification: NotificationEntity): NotificationResponse {
     return {
       id: notification.id,
-      userId: notification.userId,
-      title: notification.title,
-      message: notification.message,
-      isRead: notification.isRead,
+      type: notification.type,
+      content: notification.content,
+      createdBy: notification.createdBy,
+      isRead: notification.states?.[0]?.isRead ?? false,
       createdAt: notification.createdAt,
     };
   }

@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   Param,
+  ParseEnumPipe,
   ParseUUIDPipe,
   Post,
   Put,
@@ -16,16 +17,19 @@ import {
   ApiCreatedResponse,
   ApiNoContentResponse,
   ApiOkResponse,
+  ApiParam,
   ApiTags,
 } from '@nestjs/swagger';
+import { NotificationType } from '../../../../libs/db/enums/notification-type.enum';
 import { User } from '../../../utils/decorators/user.decorator';
 import { AuthGuard } from '../../auth/guards/auth.guard';
 import { StationGuard } from '../../auth/guards/station.guard';
 import type { AuthUser } from '../../auth/interfaces/auth-user';
-import { BroadcastNotificationRequest } from '../dtos/request/broadcast-notification.request';
 import { CreateNotificationRequest } from '../dtos/request/create-notification.request';
+import { CreateNotificationsRequest } from '../dtos/request/create-notifications.request';
 import { NotificationFilterRequest } from '../dtos/request/notification-filter.request';
-import { BroadcastResponse } from '../dtos/response/broadcast.response';
+import { NotificationTypeFilterRequest } from '../dtos/request/notification-type-filter.request';
+import { UpdateReadRequest } from '../dtos/request/update-read.request';
 import { NotificationResponse } from '../dtos/response/notification.response';
 import { NotificationService } from '../services/notification.service';
 
@@ -36,68 +40,84 @@ export class NotificationsController {
   constructor(private readonly notificationService: NotificationService) {}
 
   @Get()
-  @UseGuards(AuthGuard)
+  @UseGuards(StationGuard)
   @ApiOkResponse({ type: NotificationResponse, isArray: true })
   getAll(
     @User() user: AuthUser,
     @Query() filter: NotificationFilterRequest,
   ): Promise<NotificationResponse[]> {
-    return this.notificationService.getAll(user.id, filter.unread);
+    return this.notificationService.getForStation(user.id, undefined, filter.unread);
   }
 
-  @Get(':id')
-  @UseGuards(AuthGuard)
-  @ApiOkResponse({ type: NotificationResponse })
-  getById(
+  @Get(':type')
+  @UseGuards(StationGuard)
+  @ApiParam({ name: 'type', enum: NotificationType })
+  @ApiOkResponse({ type: NotificationResponse, isArray: true })
+  getByType(
     @User() user: AuthUser,
-    @Param('id', ParseUUIDPipe) id: string,
-  ): Promise<NotificationResponse> {
-    return this.notificationService.getById(user.id, id);
+    @Param('type', new ParseEnumPipe(NotificationType)) type: NotificationType,
+    @Query() filter: NotificationFilterRequest,
+  ): Promise<NotificationResponse[]> {
+    return this.notificationService.getForStation(user.id, type, filter.unread);
   }
 
   @Post()
-  @UseGuards(StationGuard)
+  @UseGuards(AuthGuard)
   @ApiCreatedResponse({ type: NotificationResponse })
-  create(@Body() body: CreateNotificationRequest): Promise<NotificationResponse> {
-    return this.notificationService.create(body);
+  async create(
+    @User() user: AuthUser,
+    @Body() body: CreateNotificationRequest,
+  ): Promise<NotificationResponse> {
+    const [notification] = await this.notificationService.create(user.id, [body]);
+    return notification;
   }
 
-  @Post('broadcast')
-  @UseGuards(StationGuard)
-  @ApiCreatedResponse({ type: BroadcastResponse })
-  broadcast(@Body() body: BroadcastNotificationRequest): Promise<BroadcastResponse> {
-    return this.notificationService.broadcast(body);
+  @Post('batch')
+  @UseGuards(AuthGuard)
+  @ApiCreatedResponse({ type: NotificationResponse, isArray: true })
+  createMany(
+    @User() user: AuthUser,
+    @Body() body: CreateNotificationsRequest,
+  ): Promise<NotificationResponse[]> {
+    return this.notificationService.create(user.id, body.notifications);
   }
 
   @Put('read')
   @HttpCode(204)
-  @UseGuards(AuthGuard)
+  @UseGuards(StationGuard)
   @ApiNoContentResponse()
-  markAllAsRead(@User() user: AuthUser): Promise<void> {
-    return this.notificationService.markAllAsRead(user.id);
+  markAllAsRead(
+    @User() user: AuthUser,
+    @Query() filter: NotificationTypeFilterRequest,
+  ): Promise<void> {
+    return this.notificationService.markAllAsRead(user.id, filter.type);
   }
 
   @Put(':id/read')
   @HttpCode(204)
-  @UseGuards(AuthGuard)
+  @UseGuards(StationGuard)
   @ApiNoContentResponse()
-  markAsRead(@User() user: AuthUser, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
-    return this.notificationService.markAsRead(user.id, id);
+  setRead(
+    @User() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: UpdateReadRequest,
+  ): Promise<void> {
+    return this.notificationService.setRead(user.id, id, body.isRead);
   }
 
   @Delete()
   @HttpCode(204)
-  @UseGuards(AuthGuard)
+  @UseGuards(StationGuard)
   @ApiNoContentResponse()
-  deleteAll(@User() user: AuthUser): Promise<void> {
-    return this.notificationService.deleteAll(user.id);
+  hideAll(@User() user: AuthUser, @Query() filter: NotificationTypeFilterRequest): Promise<void> {
+    return this.notificationService.hideAll(user.id, filter.type);
   }
 
   @Delete(':id')
   @HttpCode(204)
-  @UseGuards(AuthGuard)
+  @UseGuards(StationGuard)
   @ApiNoContentResponse()
-  delete(@User() user: AuthUser, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
-    return this.notificationService.delete(user.id, id);
+  hide(@User() user: AuthUser, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    return this.notificationService.hide(user.id, id);
   }
 }

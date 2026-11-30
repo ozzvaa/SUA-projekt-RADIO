@@ -1,47 +1,48 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { NotificationStateEntity } from '../../../../libs/db/entities/notification-state.entity';
 import { NotificationEntity } from '../../../../libs/db/entities/notification.entity';
+import { NotificationType } from '../../../../libs/db/enums/notification-type.enum';
 
 @Injectable()
 export class NotificationRepository {
   constructor(
     @InjectRepository(NotificationEntity)
     private readonly notificationRepository: Repository<NotificationEntity>,
+    @InjectRepository(NotificationStateEntity)
+    private readonly stateRepository: Repository<NotificationStateEntity>,
   ) {}
 
-  findByUserId(userId: string, unread?: boolean): Promise<NotificationEntity[]> {
-    return this.notificationRepository.find({
-      where: unread ? { userId, isRead: false } : { userId },
-      order: { createdAt: 'DESC' },
-    });
+  findForStation(
+    stationId: string,
+    type?: NotificationType,
+    unread?: boolean,
+  ): Promise<NotificationEntity[]> {
+    const query = this.notificationRepository
+      .createQueryBuilder('notification')
+      .leftJoinAndSelect('notification.states', 'state', 'state.stationId = :stationId', {
+        stationId,
+      })
+      .where('state.isHidden IS NOT TRUE')
+      .orderBy('notification.createdAt', 'DESC');
+
+    if (type) query.andWhere('notification.type = :type', { type });
+    if (unread) query.andWhere('state.isRead IS NOT TRUE');
+
+    return query.getMany();
   }
 
   findById(id: string): Promise<NotificationEntity | null> {
     return this.notificationRepository.findOneBy({ id });
   }
 
-  create(data: Partial<NotificationEntity>): Promise<NotificationEntity> {
+  create(data: Partial<NotificationEntity>[]): Promise<NotificationEntity[]> {
     return this.notificationRepository.save(this.notificationRepository.create(data));
   }
 
-  async createMany(data: Partial<NotificationEntity>[]): Promise<void> {
-    if (data.length > 0) await this.notificationRepository.insert(data);
-  }
-
-  async markAsRead(id: string): Promise<void> {
-    await this.notificationRepository.update(id, { isRead: true });
-  }
-
-  async markAllAsRead(userId: string): Promise<void> {
-    await this.notificationRepository.update({ userId, isRead: false }, { isRead: true });
-  }
-
-  async delete(id: string): Promise<void> {
-    await this.notificationRepository.delete(id);
-  }
-
-  async deleteByUserId(userId: string): Promise<void> {
-    await this.notificationRepository.delete({ userId });
+  async saveStates(states: Partial<NotificationStateEntity>[]): Promise<void> {
+    if (states.length > 0)
+      await this.stateRepository.upsert(states, ['notificationId', 'stationId']);
   }
 }

@@ -1,22 +1,31 @@
-import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  OneToMany,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
+import { NotificationType } from '../enums/notification-type.enum';
+import { NotificationStateEntity } from './notification-state.entity';
 
 @Entity('notifications')
-@Index('IDX_notifications_user_id_created_at', ['userId', 'createdAt'])
+@Index('IDX_notifications_type_created_at', ['type', 'createdAt'])
 export class NotificationEntity {
   @PrimaryGeneratedColumn('uuid', { primaryKeyConstraintName: 'PK_notifications' })
   id: string;
 
-  @Column({ name: 'user_id', type: 'varchar', length: 24 })
-  userId: string;
-
-  @Column({ type: 'varchar', length: 100 })
-  title: string;
+  @Column({ type: 'enum', enum: NotificationType, enumName: 'notification_type' })
+  type: NotificationType;
 
   @Column({ type: 'text' })
-  message: string;
+  content: string;
 
-  @Column({ name: 'is_read', type: 'boolean', default: false })
-  isRead: boolean;
+  @Column({ name: 'created_by', type: 'varchar', length: 24 })
+  createdBy: string;
+
+  @OneToMany(() => NotificationStateEntity, (state) => state.notification)
+  states: NotificationStateEntity[];
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
