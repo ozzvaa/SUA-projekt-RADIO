@@ -1,9 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { NotificationEntity } from '../../../../libs/db/entities/notification.entity';
-import { UsersService } from '../../auth/services/users.service';
-import { BroadcastNotificationRequest } from '../dtos/request/broadcast-notification.request';
+import { NotificationType } from '../../../../libs/db/enums/notification-type.enum';
 import { CreateNotificationRequest } from '../dtos/request/create-notification.request';
-import { BroadcastResponse } from '../dtos/response/broadcast.response';
 import { NotificationResponse } from '../dtos/response/notification.response';
 import { NotificationMapper } from '../mappers/notification.mapper';
 import { NotificationRepository } from '../repositories/notification.repository';
@@ -13,55 +10,55 @@ export class NotificationService {
   constructor(
     private readonly notificationRepository: NotificationRepository,
     private readonly notificationMapper: NotificationMapper,
-    private readonly usersService: UsersService,
   ) {}
 
-  async getAll(userId: string, unread?: boolean): Promise<NotificationResponse[]> {
-    const notifications = await this.notificationRepository.findByUserId(userId, unread);
+  async getForStation(
+    stationId: string,
+    type?: NotificationType,
+    unread?: boolean,
+  ): Promise<NotificationResponse[]> {
+    const notifications = await this.notificationRepository.findForStation(stationId, type, unread);
     return this.notificationMapper.buildNotificationResponses(notifications);
   }
 
-  async getById(userId: string, id: string): Promise<NotificationResponse> {
-    const notification = await this.getOwnedEntity(userId, id);
-    return this.notificationMapper.buildNotificationResponse(notification);
-  }
-
-  async create(body: CreateNotificationRequest): Promise<NotificationResponse> {
-    const notification = await this.notificationRepository.create(body);
-    return this.notificationMapper.buildNotificationResponse(notification);
-  }
-
-  async broadcast(body: BroadcastNotificationRequest): Promise<BroadcastResponse> {
-    const userIds = await this.usersService.getIdsByRole('user');
-    await this.notificationRepository.createMany(
-      userIds.map((userId) => ({ userId, title: body.title, message: body.message })),
+  async create(
+    userId: string,
+    items: CreateNotificationRequest[],
+  ): Promise<NotificationResponse[]> {
+    const notifications = await this.notificationRepository.create(
+      items.map((item) => ({ ...item, createdBy: userId })),
     );
-    return { sent: userIds.length };
+    return this.notificationMapper.buildNotificationResponses(notifications);
   }
 
-  async markAsRead(userId: string, id: string): Promise<void> {
-    await this.getOwnedEntity(userId, id);
-    await this.notificationRepository.markAsRead(id);
+  async setRead(stationId: string, id: string, isRead: boolean): Promise<void> {
+    await this.ensureExists(id);
+    await this.notificationRepository.saveStates([{ notificationId: id, stationId, isRead }]);
   }
 
-  async markAllAsRead(userId: string): Promise<void> {
-    await this.notificationRepository.markAllAsRead(userId);
+  async markAllAsRead(stationId: string, type?: NotificationType): Promise<void> {
+    const notifications = await this.notificationRepository.findForStation(stationId, type, true);
+    await this.notificationRepository.saveStates(
+      notifications.map(({ id }) => ({ notificationId: id, stationId, isRead: true })),
+    );
   }
 
-  async delete(userId: string, id: string): Promise<void> {
-    await this.getOwnedEntity(userId, id);
-    await this.notificationRepository.delete(id);
+  async hide(stationId: string, id: string): Promise<void> {
+    await this.ensureExists(id);
+    await this.notificationRepository.saveStates([
+      { notificationId: id, stationId, isHidden: true },
+    ]);
   }
 
-  async deleteAll(userId: string): Promise<void> {
-    await this.notificationRepository.deleteByUserId(userId);
+  async hideAll(stationId: string, type?: NotificationType): Promise<void> {
+    const notifications = await this.notificationRepository.findForStation(stationId, type);
+    await this.notificationRepository.saveStates(
+      notifications.map(({ id }) => ({ notificationId: id, stationId, isHidden: true })),
+    );
   }
 
-  private async getOwnedEntity(userId: string, id: string): Promise<NotificationEntity> {
+  private async ensureExists(id: string): Promise<void> {
     const notification = await this.notificationRepository.findById(id);
-    if (!notification || notification.userId !== userId) {
-      throw new NotFoundException('Notification not found');
-    }
-    return notification;
+    if (!notification) throw new NotFoundException('Notification not found');
   }
 }

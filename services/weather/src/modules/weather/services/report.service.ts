@@ -1,11 +1,13 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { ReportEntity } from '../../../../libs/db/entities/report.entity';
+import { AuthUser } from '../../auth/interfaces/auth-user';
 import { CreateReportRequest } from '../dtos/request/create-report.request';
 import { UpdateReportRequest } from '../dtos/request/update-report.request';
 import { ReportResponse } from '../dtos/response/report.response';
 import { ReportMapper } from '../mappers/report.mapper';
 import { ReportRepository } from '../repositories/report.repository';
 import { LocationService } from './location.service';
+import { NotificationsService } from './notifications.service';
 import { OpenMeteoService } from './open-meteo.service';
 
 @Injectable()
@@ -15,6 +17,7 @@ export class ReportService {
     private readonly reportMapper: ReportMapper,
     private readonly locationService: LocationService,
     private readonly openMeteoService: OpenMeteoService,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   async getByLocationId(locationId: string): Promise<ReportResponse[]> {
@@ -23,8 +26,8 @@ export class ReportService {
     return this.reportMapper.buildReportResponses(reports);
   }
 
-  async create(stationId: string, body: CreateReportRequest): Promise<ReportResponse> {
-    const location = await this.locationService.getOwnedEntity(stationId, body.locationId);
+  async create(user: AuthUser, body: CreateReportRequest): Promise<ReportResponse> {
+    const location = await this.locationService.getOwnedEntity(user.id, body.locationId);
     const weather = await this.openMeteoService.getCurrent(location.latitude, location.longitude);
 
     const report = await this.reportRepository.create({
@@ -35,6 +38,7 @@ export class ReportService {
       weatherCode: weather.weatherCode,
       text: `${location.name}: ${weather.temperature} °C, wind ${weather.windSpeed} km/h, humidity ${weather.humidity}%.`,
     });
+    await this.notificationsService.sendWeather(user.token, report.text);
     return this.reportMapper.buildReportResponse(report);
   }
 

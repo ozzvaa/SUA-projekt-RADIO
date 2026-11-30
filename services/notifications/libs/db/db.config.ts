@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModuleOptions, TypeOrmOptionsFactory } from '@nestjs/typeorm';
+import { NotificationStateEntity } from './entities/notification-state.entity';
 import { NotificationEntity } from './entities/notification.entity';
 
 @Injectable()
@@ -15,7 +16,7 @@ export class TypeOrmConfig implements TypeOrmOptionsFactory {
       username: this.configService.getOrThrow<string>('DB_USER'),
       password: this.configService.getOrThrow<string>('DB_PASSWORD'),
       database: this.configService.getOrThrow<string>('DB_NAME'),
-      entities: [NotificationEntity],
+      entities: [NotificationEntity, NotificationStateEntity],
       migrations: [__dirname + '/migrations/*.js'],
       migrationsRun: true,
       synchronize: false,

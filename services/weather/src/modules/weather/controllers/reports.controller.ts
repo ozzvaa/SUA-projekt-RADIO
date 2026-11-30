@@ -37,7 +37,7 @@ export class ReportsController {
   @ApiBearerAuth()
   @ApiCreatedResponse({ type: ReportResponse })
   create(@User() user: AuthUser, @Body() body: CreateReportRequest): Promise<ReportResponse> {
-    return this.reportService.create(user.id, body);
+    return this.reportService.create(user, body);
   }
 
   @Put(':id')
