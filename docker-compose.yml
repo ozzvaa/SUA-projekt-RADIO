@@ -69,6 +69,7 @@ services:
     environment:
       ADS_DATABASE_URL: ${ADS_DATABASE_URL:-mongodb://ads-db:27017/ads_db}
       PAYMENTS_API_URL: ${PAYMENTS_API_URL:-http://payments-api:8000}
+      PAYMENTS_INTERNAL_KEY: ${PAYMENTS_INTERNAL_KEY}
     ports:
       - "${ADS_API_PORT:-9002}:8000"
     networks:
@@ -76,6 +77,47 @@ services:
     depends_on:
       ads-db:
         condition: service_healthy
+      payments-api:
+        condition: service_started
+
+  payments-db:
+    image: mongo:8
+    restart: unless-stopped
+    ports:
+      - "${PAYMENTS_DATABASE_PORT:-7005}:27017"
+    volumes:
+      - payments_mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - sua-services-network
+
+  payments-api:
+    build: ./services/payments
+    restart: unless-stopped
+    environment:
+      PORT: 8000
+      PAYMENTS_DATABASE_URL: ${PAYMENTS_DATABASE_URL:-mongodb://payments-db:27017/payments_db}
+      USERS_API_URL: ${USERS_API_URL:-http://users-api:8000}
+      ADS_API_URL: ${ADS_API_URL:-http://ads-api:8000}
+      OBITUARIES_API_URL: ${OBITUARIES_API_URL:-http://obituaries-api:8000}
+      PAYMENTS_INTERNAL_KEY: ${PAYMENTS_INTERNAL_KEY}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET}
+      CHECKOUT_SUCCESS_URL: ${CHECKOUT_SUCCESS_URL:-http://localhost:9005/payments/success}
+      CHECKOUT_CANCEL_URL: ${CHECKOUT_CANCEL_URL:-http://localhost:9005/payments/cancel}
+    ports:
+      - "${PAYMENTS_API_PORT:-9005}:8000"
+    depends_on:
+      payments-db:
+        condition: service_healthy
+      users-api:
+        condition: service_started
+    networks:
+      - sua-services-network
 
   weather-db:
     image: postgres:17-alpine
@@ -164,6 +206,7 @@ volumes:
   ads_mongo_data:
   weather_postgres_data:
   notifications_postgres_data:
+  payments_mongo_data:
 
 networks:
   sua-services-network:

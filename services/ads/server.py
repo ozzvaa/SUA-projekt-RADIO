@@ -1,8 +1,10 @@
 import os
+import hmac
+from decimal import Decimal
 from typing import Literal, Optional
 
 import httpx
-from fastapi import FastAPI, HTTPException, Depends
+from fastapi import FastAPI, HTTPException, Depends, Header
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pymongo import MongoClient
 from bson import ObjectId
@@ -76,6 +78,7 @@ async def lifespan(app: FastAPI):
         base_url=os.getenv("PAYMENTS_API_URL", "http://payments-api:8000"),
         timeout=5.0
     )
+    app.state.internal_key = os.getenv("PAYMENTS_INTERNAL_KEY")
 
     # Seed initial data
     seed_database(app.state.mongo_client.get_database())
@@ -199,6 +202,9 @@ def update_ad(
     if ad is None or ad.get("owner_id") != str(authentication.user_id):
         raise HTTPException(status_code=404, detail="Advertisement not found")
 
+    if ad.get("status", "draft") != "draft":
+        raise HTTPException(status_code=409, detail="Only draft advertisements can be edited")
+
     updates = update.model_dump(exclude_unset=True)
     if "title" in updates and (updates["title"] is None or not updates["title"].strip()):
         raise HTTPException(status_code=400, detail="Title must not be empty")
@@ -224,9 +230,10 @@ def update_ad(
     return Ad(id=str(updated_ad.pop("_id")), **updated_ad)
 
 
-@app.post("/ads/submit/{ad_id}", response_model=Ad)
+@app.post("/ads/submit/{ad_id}")
 def submit_ad(
         ad_id: str,
+        credentials: HTTPAuthorizationCredentials = Depends(security),
         authentication: AuthenticateResponse = Depends(get_current_user),
 ):
     if not ObjectId.is_valid(ad_id):
@@ -237,8 +244,10 @@ def submit_ad(
     if ad is None or ad.get("owner_id") != str(authentication.user_id):
         raise HTTPException(status_code=404, detail="Advertisement not found")
 
-    if ad.get("status", "draft") != "draft":
-        raise HTTPException(status_code=409, detail="Only draft advertisements can be submitted for publishing")
+    if authentication.role != "user":
+        raise HTTPException(status_code=403, detail="Only users can pay for advertisements")
+    if ad.get("status", "draft") not in ("draft", "pending"):
+        raise HTTPException(status_code=409, detail="Advertisement cannot be submitted for publishing")
 
     cost_class_id = ad.get("cost_class_id")
     cost_class = app.state.cost_classes.find_one({"id": cost_class_id}) if cost_class_id else None
@@ -246,28 +255,97 @@ def submit_ad(
         raise HTTPException(status_code=400, detail="A valid cost class is required to publish an advertisement")
 
     try:
-        # TODO Integrate with payments
         payment_response = app.state.payments_api.post(
             "/payments",
-            json={
-                "ad_id": str(ad_id_object),
-                "user_id": str(authentication.user_id),
-                "amount": cost_class["price"]
-            },
-            headers={"Idempotency-Key": str(ad_id_object)}
+            json={"source": "ad", "sourceId": str(ad_id_object)},
+            headers={
+                "Authorization": f"Bearer {credentials.credentials}",
+                "X-Service-Key": app.state.internal_key or ""
+            }
         )
         payment_response.raise_for_status()
+        payment_id = payment_response.json()["id"]
+        app.state.ads.update_one(
+            {"_id": ad_id_object, "status": "draft"},
+            {"$set": {"status": "pending"}}
+        )
+        checkout_response = app.state.payments_api.post(
+            f"/payments/{payment_id}/checkout",
+            headers={"Authorization": f"Bearer {credentials.credentials}"}
+        )
+        checkout_response.raise_for_status()
     except httpx.HTTPStatusError:
         raise HTTPException(status_code=502, detail="Payments service rejected the payment request")
     except httpx.RequestError:
         raise HTTPException(status_code=503, detail="Payments service unavailable")
 
-    app.state.ads.update_one(
-        {"_id": ad_id_object, "status": "draft"},
-        {"$set": {"status": "pending"}}
-    )
     updated_ad = app.state.ads.find_one({"_id": ad_id_object})
-    return Ad(id=str(updated_ad.pop("_id")), **updated_ad)
+    return {
+        "ad": Ad(id=str(updated_ad.pop("_id")), **updated_ad),
+        "paymentId": payment_id,
+        "checkoutUrl": checkout_response.json()["checkoutUrl"]
+    }
+
+
+def verify_internal_key(key: str | None):
+    expected = os.getenv("PAYMENTS_INTERNAL_KEY")
+    if not expected or not key or not hmac.compare_digest(expected, key):
+        raise HTTPException(status_code=401, detail="Invalid service key")
+
+
+@app.get("/ads/internal/{ad_id}/payment/quote")
+def get_payment_quote(ad_id: str, x_service_key: str | None = Header(default=None)):
+    verify_internal_key(x_service_key)
+    if not ObjectId.is_valid(ad_id):
+        raise HTTPException(status_code=404, detail="Advertisement not found")
+    ad = app.state.ads.find_one({"_id": ObjectId(ad_id)})
+    if ad is None or ad.get("status", "draft") not in ("draft", "pending"):
+        raise HTTPException(status_code=404, detail="Payable advertisement not found")
+    cost_class = app.state.cost_classes.find_one({"id": ad.get("cost_class_id")})
+    if not cost_class:
+        raise HTTPException(status_code=409, detail="Advertisement has no price")
+    return {
+        "sourceId": ad_id,
+        "ownerId": ad["owner_id"],
+        "status": ad.get("status", "draft"),
+        "amountCents": int(Decimal(str(cost_class["price"])) * 100),
+        "currency": "eur"
+    }
+
+
+@app.post("/ads/internal/{ad_id}/payment/confirm")
+def confirm_payment(ad_id: str, body: dict, x_service_key: str | None = Header(default=None)):
+    verify_internal_key(x_service_key)
+    if not ObjectId.is_valid(ad_id) or body.get("sourceId") != ad_id:
+        raise HTTPException(status_code=400, detail="Invalid advertisement ID")
+    payment_id = body.get("paymentId")
+    if not isinstance(payment_id, str):
+        raise HTTPException(status_code=400, detail="Invalid payment ID")
+    try:
+        response = app.state.payments_api.get(
+            f"/internal/payments/{payment_id}",
+            headers={"X-Service-Key": app.state.internal_key or ""}
+        )
+        response.raise_for_status()
+    except httpx.HTTPError:
+        raise HTTPException(status_code=503, detail="Cannot verify payment")
+    payment = response.json()
+    ad = app.state.ads.find_one({"_id": ObjectId(ad_id)})
+    if not ad:
+        raise HTTPException(status_code=404, detail="Advertisement not found")
+    cost_class = app.state.cost_classes.find_one({"id": ad.get("cost_class_id")})
+    amount = int(Decimal(str(cost_class["price"])) * 100) if cost_class else None
+    if (payment.get("source") != "ad" or payment.get("sourceId") != ad_id
+            or payment.get("userId") != ad["owner_id"] or payment.get("status") != "paid"
+            or payment.get("amountCents") != amount or payment.get("currency") != "eur"):
+        raise HTTPException(status_code=409, detail="Payment does not match advertisement")
+    result = app.state.ads.update_one(
+        {"_id": ObjectId(ad_id), "status": "pending"},
+        {"$set": {"status": "published", "payment_id": payment_id}}
+    )
+    if result.modified_count == 0 and not (ad.get("status") == "published" and ad.get("payment_id") == payment_id):
+        raise HTTPException(status_code=409, detail="Advertisement cannot be published")
+    return {"published": True}
 
 
 if __name__ == "__main__":

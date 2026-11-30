@@ -4,18 +4,19 @@ Group: _RADIOlogNIKI_
 
 ## Services and documentation
 
-The current Docker Compose setup starts the users service API and its MongoDB database. The Swagger UI is accessible at <http://localhost:9001/docs> .
+Docker Compose starts users, ads, weather, notifications, and payments with their own databases. The users Swagger UI is accessible at <http://localhost:9001/docs>.
 
 - **Users API (correct, live FastAPI documentation):** <http://localhost:9001/docs>
 - **Weather API (NestJS + PostgreSQL, live Swagger):** <http://localhost:9003/docs> — spec at <http://localhost:9003/openapi.yaml>
 - **Notifications API (NestJS + PostgreSQL, live Swagger):** <http://localhost:9004/docs> — spec at <http://localhost:9004/openapi.yaml>
+- **Payments API (Express + MongoDB, live Swagger):** <http://localhost:9005/docs> — spec at <http://localhost:9005/openapi.yaml>
 
 ## Setup
 
 ### Prerequisites
 
 - Docker with the Docker Compose plugin
-- A free host port `8081` for Swagger UI, `9001` for the users API, `7001` for MongoDB, `9002`/`7002` for the ads API and its MongoDB, `9003`/`7003` for the weather API and its PostgreSQL, `9004`/`7004` for the notifications API and its PostgreSQL (or adjust the corresponding values in `.env`)
+- Free host ports `8081`, `9001`–`9005` for Swagger and APIs, and `7001`–`7005` for their databases (or adjust the values in `.env`).
 - Services should take ports from `9000` upwards, and databases from `7000` upwards.
 
 ### Start the project
@@ -26,7 +27,7 @@ The current Docker Compose setup starts the users service API and its MongoDB da
    Copy-Item .env.example .env
    ```
 
-2. Open `.env` and replace `JWT_SECRET_KEY` with a long, private value. Keep `.env` local; it is ignored by Git. The example file contains a development-only value. The default database URL is configured for the MongoDB container and normally does not need to change.
+2. Open `.env` and replace `JWT_SECRET_KEY` with a long, private value. Configure the required payments and Stripe test settings as described below. Keep `.env` local; it is ignored by Git.
 
 3. Create the Docker network expected by Compose (only needed once):
 
@@ -77,3 +78,43 @@ The `.env.example` file lists the available settings:
 | `NOTIFICATIONS_DATABASE_PORT`                         | `7004`                                                 | Host port for the notifications PostgreSQL database                  |
 | `NOTIFICATIONS_DATABASE_USER` / `_PASSWORD` / `_NAME` | `notifications` / `notifications` / `notifications_db` | PostgreSQL credentials                                               |
 | `USERS_API_URL`                                       | `http://users-api:8000`                                | Where the weather and notifications services reach the users service |
+
+## Test payments locally
+
+Payments uses Stripe **test mode**. It needs an account's test secret key and a webhook signing secret; the example values in `.env.example` intentionally cannot start the payments container. Keep `.env` private and never commit real keys. No frontend is needed for this test.
+
+1. From the repository root, copy `.env.example` to `.env` if you have not already. If `.env` exists, add the new `PAYMENTS_*`, `STRIPE_*` and `CHECKOUT_*` entries from `.env.example` without overwriting your existing JWT key. Generate a separate random `PAYMENTS_INTERNAL_KEY` (at least 32 random bytes). For example in PowerShell:
+
+   ```powershell
+   $bytes = New-Object byte[] 32
+   [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+   [Convert]::ToBase64String($bytes)
+   ```
+
+2. Put the Stripe **test secret key** (`sk_test_...`) in `STRIPE_SECRET_KEY`. Install the Stripe CLI, authenticate with `stripe login`, and start its forwarding process in a second terminal on your computer:
+
+   ```sh
+   stripe listen --forward-to localhost:9005/payments/webhook
+   ```
+
+   Copy the CLI's `whsec_...` signing secret into `STRIPE_WEBHOOK_SECRET` in `.env`. Keep that terminal open while testing. The CLI secret is for this listener; a configured Dashboard endpoint has its own signing secret.
+
+3. Start or rebuild from the repository root:
+
+   ```sh
+   docker network create sua-services-network
+   docker compose up --build -d
+   docker compose ps
+   ```
+
+   If the network already exists, continue. For errors use `docker compose logs -f payments-api ads-api`.
+
+4. Open <http://localhost:9001/docs>. Register a user with role `user` and log in. Copy `access_token`. Open <http://localhost:9002/docs>, click **Authorize**, paste the token, then use `POST /ads/create`. Set `cost_class_id` to `cost_short`, `cost_medium`, or `cost_long`; obtain possible tags with `GET /ads/tags`.
+
+5. Call `POST /ads/submit/{ad_id}` using the created ad ID and the same token. The response contains `paymentId` and `checkoutUrl`. Open `checkoutUrl` in a browser and use a Stripe test card (for example `4242 4242 4242 4242`, any future expiry and CVC). The local success page is only a redirect notice; the payment is confirmed by the signed webhook.
+
+6. Use `GET /payments/{id}` in <http://localhost:9005/docs> with your token to inspect the status. Once `paid`, `GET /ads/{ad_id}` should show `published`. If the CLI is stopped, webhook confirmation cannot arrive; start the listener again and retry the test with a fresh ad.
+
+Payments stores amounts as integer cents in EUR. Ads supplies the authoritative price through its protected quote endpoint. The current `obituaries` folder has only an OpenAPI outline: its team must implement the same quote and confirm contract before obituary checkout works. The API gateway and frontend are not yet implemented; use each service's published port for now.
+
+The source-service contract for obituaries mirrors ads: `GET /obituaries/internal/{id}/payment/quote` responds with `sourceId`, `ownerId`, `status` (`draft` or `pending`), `amountCents` (positive integer), `currency` (`eur`); `POST /obituaries/internal/{id}/payment/confirm` receives `paymentId`, `sourceId`, `amountCents`, `currency` and verifies the paid record through `GET /internal/payments/{paymentId}` on payments. All internal calls require `X-Service-Key: <PAYMENTS_INTERNAL_KEY>`. Confirmation must be idempotent and publish only its matching draft. Ads implements this contract already.
