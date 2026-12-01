@@ -1,5 +1,20 @@
 name: radiologniki
 services:
+  frontend:
+    build: ./frontend
+    ports:
+      - "${FRONTEND_PORT:-8080}:8080"
+    networks:
+      - sua-services-network
+    depends_on:
+      - users-api
+      - ads-api
+      - weather-api
+      - notifications-api
+      - payments-api
+      - traffic-api
+      - obituaries-api
+
   swagger-ui:
     container_name: swagger-docs
     image: docker.swagger.io/swaggerapi/swagger-ui
@@ -143,6 +158,7 @@ services:
       STRIPE_WEBHOOK_SECRET_FILE: /run/stripe-webhook/secret
       CHECKOUT_SUCCESS_URL: ${CHECKOUT_SUCCESS_URL:-http://localhost:9005/payments/success}
       CHECKOUT_CANCEL_URL: ${CHECKOUT_CANCEL_URL:-http://localhost:9005/payments/cancel}
+      FRONTEND_PORT: ${FRONTEND_PORT:-8080}
     ports:
       - "${PAYMENTS_API_PORT:-9005}:8000"
     volumes:

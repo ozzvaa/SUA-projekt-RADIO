@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="sl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Radio – storitve</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="/">Radio – storitve</a><div id="account"></div></header>
+  <main>
+    <section id="auth" class="auth-layout">
+      <div class="auth-card"><h1>Radio – storitve</h1><p class="muted">Prijavi se za uporabo aplikacije.</p><div class="tabs"><button type="button" class="active" data-auth-tab="login">Prijava</button><button type="button" data-auth-tab="register">Registracija</button></div><h2 id="auth-title">Prijava</h2><form id="auth-form"><label>Uporabniško ime<input name="username" required autocomplete="username"></label><label id="email-field" hidden>E-pošta<input name="email" type="email" autocomplete="email"></label><label>Geslo<input name="password" type="password" required autocomplete="current-password"></label><label id="role-field" hidden>Vrsta računa<select name="role"><option value="user">Uporabnik</option><option value="station">Radijska postaja</option></select></label><button class="primary wide" type="submit" id="auth-submit">Prijavi se</button></form></div>
+    </section>
+    <section id="workspace" hidden><div class="intro"><h1 id="welcome">Storitve</h1></div><nav id="nav" aria-label="Storitve"></nav><section id="panel" aria-live="polite"></section></section>
+  </main>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
