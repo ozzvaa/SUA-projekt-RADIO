@@ -21,7 +21,7 @@ export async function userAuth(req: Request): Promise<{ userId: string; token: s
   if (!response.ok) throw new HttpError(response.status === 401 || response.status === 403 ? 401 : 502, 'Authentication failed');
   const result = await response.json() as { authenticated: boolean; user_id: string; role: string };
   if (!result.authenticated || !result.user_id) throw new HttpError(401, 'Authentication failed');
-  if (result.role !== 'user') throw new HttpError(403, 'Only users can pay');
+  if (result.role !== 'user' && result.role !== 'station') throw new HttpError(403, 'Unsupported payer role');
   return { userId: result.user_id, token: match[1] };
 }
 

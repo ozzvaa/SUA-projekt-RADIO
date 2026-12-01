@@ -140,15 +140,33 @@ services:
       OBITUARIES_API_URL: ${OBITUARIES_API_URL:-http://obituaries-api:8000}
       PAYMENTS_INTERNAL_KEY: ${PAYMENTS_INTERNAL_KEY}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY}
-      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET}
+      STRIPE_WEBHOOK_SECRET_FILE: /run/stripe-webhook/secret
       CHECKOUT_SUCCESS_URL: ${CHECKOUT_SUCCESS_URL:-http://localhost:9005/payments/success}
       CHECKOUT_CANCEL_URL: ${CHECKOUT_CANCEL_URL:-http://localhost:9005/payments/cancel}
     ports:
       - "${PAYMENTS_API_PORT:-9005}:8000"
+    volumes:
+      - stripe_webhook_secret:/run/stripe-webhook:ro
     depends_on:
       payments-db:
         condition: service_healthy
       users-api:
+        condition: service_started
+    networks:
+      - sua-services-network
+
+  stripe-cli:
+    image: stripe/stripe-cli:v1.55.15
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/listener/listen.sh"]
+    environment:
+      STRIPE_API_KEY: ${STRIPE_SECRET_KEY}
+      STRIPE_DEVICE_NAME: radio-payments-compose
+    volumes:
+      - ./services/payments/stripe-listen.sh:/listener/listen.sh:ro
+      - stripe_webhook_secret:/run/stripe-webhook
+    depends_on:
+      payments-api:
         condition: service_started
     networks:
       - sua-services-network
@@ -243,6 +261,8 @@ volumes:
   notifications_postgres_data:
   payments_mongo_data:
   traffic_mongo_data:
+  stripe_webhook_secret:
+
 
 networks:
   sua-services-network:
