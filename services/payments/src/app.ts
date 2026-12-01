@@ -15,8 +15,19 @@ const openapiText = readFileSync(join(__dirname, '..', 'openapi.yaml'), 'utf8');
 app.get('/openapi.yaml', (_req, res) => { res.type('yaml').send(openapiText); });
 app.use('/docs', swaggerUi.serve, swaggerUi.setup(YAML.parse(openapiText)));
 app.get('/health', (_req, res) => { res.json({ status: 'ok' }); });
-app.get('/payments/success', (_req, res) => { res.type('text').send('Checkout finished. Confirm payment status with GET /payments/:id; publishing waits for provider confirmation.'); });
-app.get('/payments/cancel', (_req, res) => { res.type('text').send('Checkout canceled. The payment is not marked paid.'); });
+function frontendReturnUrl(result: 'success' | 'cancel', paymentId: unknown): string {
+  const url = new URL(`http://localhost:${process.env.FRONTEND_PORT || '8080'}/`);
+  url.searchParams.set('checkout', result);
+  if (typeof paymentId === 'string') url.searchParams.set('paymentId', paymentId);
+  return url.toString();
+}
+
+app.get('/payments/success', (req, res) => {
+  res.redirect(303, frontendReturnUrl('success', req.query.paymentId));
+});
+app.get('/payments/cancel', (req, res) => {
+  res.redirect(303, frontendReturnUrl('cancel', req.query.paymentId));
+});
 
 registerWebhookRoutes(app); // Must precede JSON parsing to verify Stripe's raw signature.
 app.use(express.json({ limit: '32kb' }));
