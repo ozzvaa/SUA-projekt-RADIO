@@ -48,7 +48,24 @@ async def lifespan(app: FastAPI):
     app.state.mongo_client.close()
 
 
-app = FastAPI(lifespan=lifespan)
+openapi_tags = [
+    {
+        "name": "Authentication",
+        "description": "Registration, login and JWT token management."
+    },
+    {
+        "name": "Users",
+        "description": "User profiles and account management."
+    }
+]
+
+app = FastAPI(
+    title="RADIO Users API",
+    description="Users & Authentication service",
+    version="1.0.0",
+    openapi_tags=openapi_tags,
+    lifespan=lifespan
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:8081"],
@@ -106,7 +123,9 @@ def get_current_user(
         )
 
 
-@app.get("/users", response_model=list[UserResponse])
+@app.get("/users", response_model=list[UserResponse], tags=["Users"],
+         summary="Get all users",
+         description="Returns all registered users. Optionally filter by role.")
 def get_users(role: Optional[Literal["user", "station"]] = None):
     query = {"role": role} if role else {}
 
@@ -122,7 +141,7 @@ def get_users(role: Optional[Literal["user", "station"]] = None):
     ]
 
 
-@app.get("/users/{user_id}", response_model=UserDetails)
+@app.get("/users/{user_id}", response_model=UserDetails, tags=["Users"], summary="Get user")
 def get_user(user_id: str):
     if not ObjectId.is_valid(user_id):
         raise HTTPException(status_code=400, detail="Invalid user ID")
@@ -143,7 +162,8 @@ def get_user(user_id: str):
     )
 
 
-@app.post("/users/register", status_code=status.HTTP_201_CREATED, response_model=RegisterResponse)
+@app.post("/users/register", status_code=status.HTTP_201_CREATED, response_model=RegisterResponse,
+          tags=["Authentication"], summary="Register user")
 def register_user(user: RegisterCredentials):
     password_hash = bcrypt.hashpw(
         user.password.encode("utf-8"), bcrypt.gensalt()
@@ -167,7 +187,7 @@ def register_user(user: RegisterCredentials):
     )
 
 
-@app.post("/users/login", response_model=JWTResponse)
+@app.post("/users/login", response_model=JWTResponse, tags=["Authentication"], summary="Login")
 def login_user(credentials: LoginCredentials):
     user = app.state.users.find_one({"username": credentials.username})
 
@@ -201,7 +221,7 @@ def login_user(credentials: LoginCredentials):
     )
 
 
-@app.post("/users/authenticate")
+@app.post("/users/authenticate", tags=["Authentication"], summary="Authenticate token")
 def authenticate(current_user: JWTPayload = Depends(get_current_user)):
     return AuthenticateResponse(
         authenticated=True,
@@ -210,7 +230,7 @@ def authenticate(current_user: JWTPayload = Depends(get_current_user)):
     )
 
 
-@app.post("/users/refresh", response_model=JWTResponse)
+@app.post("/users/refresh", response_model=JWTResponse, tags=["Authentication"], summary="Refresh token")
 def refresh_token(current_user: JWTPayload = Depends(get_current_user)):
     user_id = current_user.sub
 
@@ -238,7 +258,7 @@ def refresh_token(current_user: JWTPayload = Depends(get_current_user)):
     )
 
 
-@app.put("/users/update")
+@app.put("/users/update", tags=["Users"], summary="Update profile")
 def update_user(updates: UserUpdate, current_user: JWTPayload = Depends(get_current_user)):
     user_id = current_user.sub
 
@@ -273,7 +293,7 @@ def update_user(updates: UserUpdate, current_user: JWTPayload = Depends(get_curr
     return {"message": "User updated successfully"}
 
 
-@app.put("/users/change_role")
+@app.put("/users/change_role", tags=["Users"], summary="Change role")
 def update_role(new_role: Literal["user", "station"], current_user: JWTPayload = Depends(get_current_user)):
     user_id = current_user.sub
 
@@ -291,14 +311,14 @@ def update_role(new_role: Literal["user", "station"], current_user: JWTPayload =
     return {"message": "Role updated successfully"}
 
 
-@app.delete("/users/logout")
+@app.delete("/users/logout", tags=["Authentication"], summary="Logout")
 def logout_user(current_user: JWTPayload = Depends(get_current_user)):
     app.state.tokens.delete_many({"user_id": current_user.sub})
 
     return {"message": "Logged out successfully"}
 
 
-@app.delete("/users/delete")
+@app.delete("/users/delete", tags=["Users"], summary="Delete account")
 def delete_user(current_user: JWTPayload = Depends(get_current_user)):
     user_id = current_user.sub
 

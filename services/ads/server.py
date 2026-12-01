@@ -87,8 +87,29 @@ async def lifespan(app: FastAPI):
     app.state.payments_api.close()
     app.state.mongo_client.close()
 
+openapi_tags = [
+    {
+        "name": "Advertisements",
+        "description": "Create, manage and retrieve advertisements. Users can manage their own draft advertisements and submit them for publishing."
+    },
+    {
+        "name": "Advertisement Metadata",
+        "description": "Retrieve available advertisement tags and pricing classes."
+    },
+    {
+        "name": "Payments Integration",
+        "description": "Internal endpoints used by the Payments service to retrieve payment information and confirm successful advertisement payments."
+    }
+]
 
-app = FastAPI(lifespan=lifespan)
+app = FastAPI(
+    title="RADIO Advertisements API",
+    description="Advertisements Service",
+    version="1.0.0",
+    openapi_tags=openapi_tags,
+    lifespan=lifespan
+)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:8081"],
@@ -97,7 +118,11 @@ app.add_middleware(
 )
 
 
-@app.get("/ads/tags", response_model=list[TagModel])
+@app.get("/ads/tags", response_model=list[TagModel],
+         tags=["Advertisement Metadata"],
+    summary="Get advertisement tags",
+    description="Returns all available tags that can be assigned to advertisements."
+)
 def get_tags():
     tags = app.state.tags.find(
         {},
@@ -113,7 +138,10 @@ def get_tags():
     ]
 
 
-@app.get("/ads/cost_classes", response_model=list[CostClass])
+@app.get("/ads/cost_classes", response_model=list[CostClass],  tags=["Advertisement Metadata"],
+    summary="Get pricing classes",
+    description="Returns all available advertisement pricing classes, including their prices and durations."
+)
 def get_cost_classes():
     cost_classes = app.state.cost_classes.find(
         {},
@@ -123,7 +151,10 @@ def get_cost_classes():
     return [CostClass(**cost_class) for cost_class in cost_classes]
 
 
-@app.get("/ads", response_model=list[AdResponse])
+@app.get("/ads", response_model=list[AdResponse],  tags=["Advertisements"],
+    summary="List published advertisements",
+    description="Returns published advertisements. Results can optionally be filtered by tag and pricing class."
+)
 def list_published_ads(
         tag_id: Optional[Literal["tag_food", "tag_sport", "tag_technology", "tag_culture", "tag_events"]] = None,
         cost_class_id: Optional[Literal["cost_short", "cost_medium", "cost_long"]] = None
@@ -141,13 +172,19 @@ def list_published_ads(
     ]
 
 
-@app.get("/ads/list", response_model=list[Ad])
+@app.get("/ads/list", response_model=list[Ad],   tags=["Advertisements"],
+    summary="List my advertisements",
+    description="Returns all advertisements belonging to the authenticated user, including drafts and pending advertisements."
+)
 def list_my_ads(authentication: AuthenticateResponse = Depends(get_current_user)):
     ads = app.state.ads.find({"owner_id": str(authentication.user_id)})
     return [Ad(id=str(ad.pop("_id")), **ad) for ad in ads]
 
 
-@app.get("/ads/{ad_id}", response_model=Ad)
+@app.get("/ads/{ad_id}", response_model=Ad , tags=["Advertisements"],
+    summary="Get advertisement",
+    description="Retrieves an advertisement by its unique ID."
+)
 def get_ad(ad_id: str):
     if not ObjectId.is_valid(ad_id):
         raise HTTPException(status_code=404, detail="Advertisement not found")
@@ -159,7 +196,10 @@ def get_ad(ad_id: str):
     return Ad(id=str(ad.pop("_id")), **ad)
 
 
-@app.post("/ads/create", status_code=201, response_model=Ad)
+@app.post("/ads/create", status_code=201, response_model=Ad,  tags=["Advertisements"],
+    summary="Create advertisement",
+    description="Creates a new advertisement in draft status for the authenticated user. Validates submitted tags."
+)
 def create_ad(new_ad: CreateAd, authentication: AuthenticateResponse = Depends(get_current_user)):
     available_tags = {
         tag["id"]
@@ -188,7 +228,10 @@ def create_ad(new_ad: CreateAd, authentication: AuthenticateResponse = Depends(g
     return Ad(**ad)
 
 
-@app.put("/ads/{ad_id}", response_model=Ad)
+@app.put("/ads/{ad_id}", response_model=Ad,  tags=["Advertisements"],
+    summary="Update advertisement",
+    description="Updates an existing draft advertisement owned by the authenticated user. Published advertisements cannot be edited."
+)
 def update_ad(
         ad_id: str,
         update: UpdateAd,
@@ -230,7 +273,10 @@ def update_ad(
     return Ad(id=str(updated_ad.pop("_id")), **updated_ad)
 
 
-@app.post("/ads/submit/{ad_id}")
+@app.post("/ads/submit/{ad_id}",  tags=["Advertisements"],
+    summary="Submit advertisement for publishing",
+    description="Initiates the payment process for an advertisement. After successful payment, the advertisement can be published."
+)
 def submit_ad(
         ad_id: str,
         credentials: HTTPAuthorizationCredentials = Depends(security),
@@ -293,7 +339,10 @@ def verify_internal_key(key: str | None):
         raise HTTPException(status_code=401, detail="Invalid service key")
 
 
-@app.get("/ads/internal/{ad_id}/payment/quote")
+@app.get("/ads/internal/{ad_id}/payment/quote",  summary="Get advertisement payment quote",     tags=["Payments Integration"],
+
+    description="Returns the payment details for an advertisement. Requires a valid internal service key."
+)
 def get_payment_quote(ad_id: str, x_service_key: str | None = Header(default=None)):
     verify_internal_key(x_service_key)
     if not ObjectId.is_valid(ad_id):
@@ -313,7 +362,10 @@ def get_payment_quote(ad_id: str, x_service_key: str | None = Header(default=Non
     }
 
 
-@app.post("/ads/internal/{ad_id}/payment/confirm")
+@app.post("/ads/internal/{ad_id}/payment/confirm",  tags=["Payments Integration"],
+    summary="Confirm advertisement payment",
+    description="Verifies payment details with the Payments service and publishes the advertisement after successful verification."
+)
 def confirm_payment(ad_id: str, body: dict, x_service_key: str | None = Header(default=None)):
     verify_internal_key(x_service_key)
     if not ObjectId.is_valid(ad_id) or body.get("sourceId") != ad_id:
