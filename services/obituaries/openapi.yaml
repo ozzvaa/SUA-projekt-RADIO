@@ -2,69 +2,237 @@ openapi: 3.1.0
 info:
   title: Obituaries API
   version: 1.0.0
-  description: API for listing, viewing, and publishing obituaries.
+  description: Osmrtnice, plačilo in objava za radijske postaje.
 servers:
-  - url: http://localhost:8080
-    description: Local API gateway
+  - url: http://localhost:9007
 tags:
   - name: Obituaries
+  - name: Payments
+  - name: Notifications
+  - name: Payments Integration
 paths:
   /obituaries:
     get:
       tags: [Obituaries]
-      operationId: listObituaries
-      summary: List obituaries
+      summary: Seznam osmrtnic uporabnika ali objavljenih osmrtnic za postajo
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [draft, pending, paid, published, cancelled] }
       responses:
         '200':
-          description: List of obituaries
+          description: Seznam osmrtnic
           content:
-            application/json: {}
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Obituary' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
     post:
       tags: [Obituaries]
-      operationId: createObituary
-      summary: Add an obituary
+      summary: Ustvari osnutek osmrtnice
+      security: [{ bearerAuth: [] }]
       requestBody:
         required: true
         content:
-          application/json: {}
+          application/json:
+            schema: { $ref: '#/components/schemas/ObituaryInput' }
       responses:
         '201':
-          description: Obituary created
-          content:
-            application/json: {}
-        '400':
-          description: Invalid obituary data
+          description: Osnutek je ustvarjen
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-  /obituaries/{id}:
+              schema: { $ref: '#/components/schemas/Obituary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: Samo user lahko ustvari osmrtnico }
+  /obituaries/{obituary_id}:
+    parameters:
+      - $ref: '#/components/parameters/ObituaryId'
     get:
       tags: [Obituaries]
-      operationId: getObituary
-      summary: Get an obituary by ID
-      parameters:
-        - $ref: '#/components/parameters/ResourceId'
+      summary: Pridobi osmrtnico
+      security: [{ bearerAuth: [] }]
       responses:
         '200':
-          description: Obituary details
-          content:
-            application/json: {}
-        '404':
-          description: Obituary not found
+          description: Podrobnosti osmrtnice
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Error' }
+              schema: { $ref: '#/components/schemas/Obituary' }
+        '404': { description: Osmrtnica ne obstaja ali ni dostopna }
+    put:
+      tags: [Obituaries]
+      summary: Uredi osnutek osmrtnice
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ObituaryUpdate' }
+      responses:
+        '200':
+          description: Osmrtnica je posodobljena
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Obituary' }
+        '409': { description: Urejati je mogoče samo osnutek }
+    delete:
+      tags: [Obituaries]
+      summary: Izbriše neposlan osnutek
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: Osnutek je izbrisan }
+        '409': { description: Izbrisati je mogoče samo neposlan osnutek }
+  /obituaries/{obituary_id}/submit:
+    post:
+      tags: [Payments]
+      summary: Ustvari plačilo in vrne povezavo Stripe Checkout
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ObituaryId'
+      responses:
+        '200':
+          description: Povezava za plačilo
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [obituary, paymentId, checkoutUrl]
+                properties:
+                  obituary: { $ref: '#/components/schemas/Obituary' }
+                  paymentId: { type: string, format: uuid }
+                  checkoutUrl: { type: string, format: uri }
+        '409': { description: Osmrtnice ni mogoče poslati v plačilo }
+        '502': { description: Payments storitev je zavrnila zahtevo }
+  /obituaries/{obituary_id}/publish:
+    post:
+      tags: [Notifications]
+      summary: Objavi plačano osmrtnico in pošlje obvestilo postajam
+      description: Po potrditvi plačila lastnik z veljavnim bearer tokenom sproži objavo. Ponovitev po uspešni objavi ne ustvari novega obvestila.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ObituaryId'
+      responses:
+        '200':
+          description: Osmrtnica je objavljena
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Obituary' }
+        '409': { description: Plačilo še ni potrjeno }
+        '502': { description: Notifications storitev je zavrnila zahtevo }
+  /obituaries/{obituary_id}/cancel:
+    put:
+      tags: [Obituaries]
+      summary: Prekliče osnutek ali čakajočo zahtevo
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ObituaryId'
+      responses:
+        '200':
+          description: Zahteva je preklicana
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Obituary' }
+        '409': { description: Plačane ali objavljene osmrtnice ni mogoče preklicati }
+  /obituaries/{obituary_id}/payment:
+    delete:
+      tags: [Payments]
+      summary: Prekliče čakajočo Checkout sejo
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ObituaryId'
+      responses:
+        '204': { description: Plačilna seja je preklicana, osmrtnica ostane osnutek }
+        '409': { description: Ni čakajočega plačila }
+  /obituaries/internal/{obituary_id}/payment/quote:
+    get:
+      tags: [Payments Integration]
+      summary: Interni cenovni predračun za Payments
+      security: [{ serviceKey: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ObituaryId'
+      responses:
+        '200':
+          description: Lastnik, stanje in znesek
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sourceId, ownerId, status, amountCents, currency]
+                properties:
+                  sourceId: { type: string }
+                  ownerId: { type: string }
+                  status: { type: string }
+                  amountCents: { type: integer }
+                  currency: { type: string, enum: [eur] }
+        '401': { description: Neveljaven servisni ključ }
+  /obituaries/internal/{obituary_id}/payment/confirm:
+    post:
+      tags: [Payments Integration]
+      summary: Potrdi plačilo po preverjanju pri Payments
+      security: [{ serviceKey: [] }]
+      parameters:
+        - $ref: '#/components/parameters/ObituaryId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paymentId, sourceId, amountCents, currency]
+              properties:
+                paymentId: { type: string, format: uuid }
+                sourceId: { type: string }
+                amountCents: { type: integer }
+                currency: { type: string, enum: [eur] }
+      responses:
+        '200': { description: Plačilo je potrjeno }
+        '401': { description: Neveljaven servisni ključ }
+        '409': { description: Plačilo se ne ujema z osmrtnico }
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    serviceKey:
+      type: apiKey
+      in: header
+      name: X-Service-Key
   parameters:
-    ResourceId:
-      name: id
+    ObituaryId:
+      name: obituary_id
       in: path
       required: true
       schema: { type: string }
-      description: Obituary identifier.
   schemas:
-    Error:
+    ObituaryInput:
       type: object
-      required: [message]
+      additionalProperties: false
+      required: [deceased_name, description, funeral_location, funeral_at]
       properties:
-        message: { type: string }
+        deceased_name: { type: string, minLength: 2, maxLength: 150 }
+        description: { type: string, minLength: 1, maxLength: 3000 }
+        funeral_location: { type: string, minLength: 1, maxLength: 300 }
+        funeral_at: { type: string, format: date-time }
+    ObituaryUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        deceased_name: { type: string, minLength: 2, maxLength: 150 }
+        description: { type: string, minLength: 1, maxLength: 3000 }
+        funeral_location: { type: string, minLength: 1, maxLength: 300 }
+        funeral_at: { type: string, format: date-time }
+    Obituary:
+      type: object
+      required: [id, deceased_name, description, funeral_location, funeral_at, status, created_at, updated_at]
+      properties:
+        id: { type: string }
+        deceased_name: { type: string }
+        description: { type: string }
+        funeral_location: { type: string }
+        funeral_at: { type: string, format: date-time }
+        status: { type: string, enum: [draft, pending, paid, published, cancelled] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+  responses:
+    Unauthorized:
+      description: Manjka ali je neveljaven bearer token

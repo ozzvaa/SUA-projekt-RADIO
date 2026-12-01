@@ -4,19 +4,24 @@ Group: _RADIOlogNIKI_
 
 ## Services and documentation
 
-Docker Compose starts users, ads, weather, notifications, and payments with their own databases. The users Swagger UI is accessible at <http://localhost:9001/docs>.
+Docker Compose starts the users, ads, weather, notifications, payments, traffic, and obituaries services. Each service has its own database where applicable and publishes interactive API documentation.
 
 - **Users API (correct, live FastAPI documentation):** <http://localhost:9001/docs>
+- **Advertisements API (FastAPI + MongoDB):** <http://localhost:9002/docs> — database `localhost:7002`
 - **Weather API (NestJS + PostgreSQL, live Swagger):** <http://localhost:9003/docs> — spec at <http://localhost:9003/openapi.yaml>
 - **Notifications API (NestJS + PostgreSQL, live Swagger):** <http://localhost:9004/docs> — spec at <http://localhost:9004/openapi.yaml>
 - **Payments API (Express + MongoDB, live Swagger):** <http://localhost:9005/docs> — spec at <http://localhost:9005/openapi.yaml>
+- **Traffic API (FastAPI + MongoDB):** <http://localhost:9006/docs> — database `localhost:7006`; manages incidents, congestion and road closures, and periodically syncs events from the PROMET.si RSS feed. Newly imported events classified as incidents can create a notification through the Notifications API.
+- **Obituaries API (FastAPI + MongoDB):** <http://localhost:9007/docs> — database `localhost:7007`; users create and manage funeral announcements, submit them to Payments for checkout, and publish them to Notifications after payment confirmation.
+
+Service-to-service calls use the internal Docker network on port `8000`. The separate Swagger UI overview is at <http://localhost:8081>.
 
 ## Setup
 
 ### Prerequisites
 
 - Docker with the Docker Compose plugin
-- Free host ports `8081`, `9001`–`9005` for Swagger and APIs, and `7001`–`7005` for their databases (or adjust the values in `.env`).
+- Free host ports `8081`, `9001`–`9007` for Swagger and APIs, and `7001`–`7007` for databases (or adjust the values in `.env`).
 - Services should take ports from `9000` upwards, and databases from `7000` upwards.
 
 ### Start the project
@@ -49,7 +54,7 @@ Docker Compose starts users, ads, weather, notifications, and payments with thei
    - Users FastAPI docs: <http://localhost:9001/docs>
    - API specification overview: <http://localhost:8081>
 
-MongoDB is published on `localhost:7001`; the users API connects to it through the Compose network. The named `users_mongo_data` volume keeps database contents between container restarts.
+MongoDB databases are published on their respective `700x` ports; each service connects to its database through the Compose network. Named volumes keep database contents between container restarts.
 
 ### Stop the project
 
@@ -78,6 +83,16 @@ The `.env.example` file lists the available settings:
 | `NOTIFICATIONS_DATABASE_PORT`                         | `7004`                                                 | Host port for the notifications PostgreSQL database                  |
 | `NOTIFICATIONS_DATABASE_USER` / `_PASSWORD` / `_NAME` | `notifications` / `notifications` / `notifications_db` | PostgreSQL credentials                                               |
 | `USERS_API_URL`                                       | `http://users-api:8000`                                | Where the weather and notifications services reach the users service |
+| `TRAFFIC_API_PORT`                                    | `9006`                                                 | Host port for the Traffic API and its Swagger UI                     |
+| `TRAFFIC_DATABASE_PORT`                               | `7006`                                                 | Host port for Traffic MongoDB                                         |
+| `TRAFFIC_SYNC_INTERVAL_SECONDS`                       | `60`                                                   | Interval for syncing traffic events from the provider                 |
+| `TRAFFIC_PROVIDER_URL`                                | `https://www.promet.si/dc/b2b.dogodki.rss`             | Upstream feed URL for traffic events                                  |
+| `OBITUARIES_API_PORT`                                 | `9007`                                                 | Host port for the Obituaries API and its Swagger UI                   |
+| `OBITUARIES_DATABASE_PORT`                            | `7007`                                                 | Host port for Obituaries MongoDB                                      |
+| `OBITUARIES_DATABASE_URL`                             | `mongodb://obituaries-db:27017/obituaries_db`           | MongoDB URL used by Obituaries inside Docker                          |
+| `OBITUARY_PRICE_CENTS`                                | `2000`                                                 | Obituary price in euro cents (default €20.00)                         |
+| `PAYMENTS_API_URL`                                    | `http://payments-api:8000`                             | Internal Payments API address                                         |
+| `NOTIFICATIONS_API_URL`                               | `http://notifications-api:8000`                        | Internal Notifications API address                                    |
 
 ## Test payments locally
 
@@ -109,6 +124,6 @@ Payments uses Stripe **test mode**. Configure your test secret key in `.env`; Co
 
 6. Use `GET /payments/{id}` in <http://localhost:9005/docs> with your token to inspect the status. Once `paid`, `GET /ads/{ad_id}` should show `published`. If the listener is not ready, inspect `docker compose logs stripe-cli`; Compose restarts it automatically when it exits.
 
-Payments stores amounts as integer cents in EUR. Ads supplies the authoritative price through its protected quote endpoint. The current `obituaries` folder has only an OpenAPI outline: its team must implement the same quote and confirm contract before obituary checkout works. The API gateway and frontend are not yet implemented; use each service's published port for now.
+Payments stores amounts as integer cents in EUR. Ads and Obituaries supply authoritative prices through protected quote endpoints. For an obituary, the user creates a draft with `POST /obituaries`, submits it using `POST /obituaries/{id}/submit`, and completes Stripe Checkout. After the verified payment callback changes its status to `paid`, the owner calls `POST /obituaries/{id}/publish` with their bearer token; this sends the `obituaries` notification and makes the announcement visible to station accounts. The default price is €20.00 and can be changed with `OBITUARY_PRICE_CENTS`. The API gateway and frontend are not yet implemented; use each service's published port for now.
 
-The source-service contract for obituaries mirrors ads: `GET /obituaries/internal/{id}/payment/quote` responds with `sourceId`, `ownerId`, `status` (`draft` or `pending`), `amountCents` (positive integer), `currency` (`eur`); `POST /obituaries/internal/{id}/payment/confirm` receives `paymentId`, `sourceId`, `amountCents`, `currency` and verifies the paid record through `GET /internal/payments/{paymentId}` on payments. All internal calls require `X-Service-Key: <PAYMENTS_INTERNAL_KEY>`. Confirmation must be idempotent and publish only its matching draft. Ads implements this contract already.
+The source-service contract for obituaries mirrors ads: `GET /obituaries/internal/{id}/payment/quote` responds with `sourceId`, `ownerId`, `status` (`draft` or `pending`), `amountCents` (positive integer), `currency` (`eur`); `POST /obituaries/internal/{id}/payment/confirm` receives `paymentId`, `sourceId`, `amountCents`, `currency` and verifies the paid record through `GET /internal/payments/{paymentId}` on payments. All internal calls require `X-Service-Key: <PAYMENTS_INTERNAL_KEY>`. Confirmation is idempotent and marks only its matching obituary as paid. Both Ads and Obituaries implement this contract.
