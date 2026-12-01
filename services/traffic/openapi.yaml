@@ -2,42 +2,226 @@ openapi: 3.1.0
 info:
   title: Traffic API
   version: 1.0.0
-  description: API for traffic conditions, incidents, congestion, and road closures.
+  description: API za prometne dogodke. Vsi endpointi zahtevajo veljaven uporabniški bearer token.
 servers:
-  - url: http://localhost:8080
-    description: Local API gateway
+  - url: http://localhost:9006
+    description: Lokalna Traffic storitev
 tags:
   - name: Traffic
+security:
+  - bearerAuth: []
 paths:
-  /traffic:
+  /traffic/events:
     get:
       tags: [Traffic]
-      operationId: getTrafficInformation
-      summary: Get traffic information
+      operationId: listTrafficEvents
+      summary: Seznam prometnih dogodkov
       parameters:
+        - name: type
+          in: query
+          schema: { $ref: '#/components/schemas/EventType' }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/EventStatus' }
         - name: area
           in: query
-          required: false
-          schema: { type: string }
-          description: Optional area to filter traffic information.
+          description: Iskanje po lokaciji, brez razlikovanja velikih in malih črk.
+          schema: { type: string, minLength: 1, maxLength: 100 }
       responses:
         '200':
-          description: Traffic information
+          description: Seznam dogodkov
           content:
-            application/json: {}
-  /traffic/incidents:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/TrafficEvent' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/UsersUnavailable' }
+    post:
+      tags: [Traffic]
+      operationId: createTrafficEvent
+      summary: Ustvari prometni dogodek
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TrafficEventInput' }
+      responses:
+        '201':
+          description: Ustvarjen prometni dogodek
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TrafficEvent' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    delete:
+      tags: [Traffic]
+      operationId: deleteTrafficEventsByStatus
+      summary: Izbriši vse dogodke izbranega statusa
+      description: To množično brisanje je trajno; status je obvezen filter.
+      parameters:
+        - name: status
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/EventStatus' }
+      responses:
+        '200':
+          description: Število izbrisanih dogodkov
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: integer, minimum: 0 }
+                required: [deleted]
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /traffic/events/sync:
+    post:
+      tags: [Traffic]
+      operationId: syncTrafficEvents
+      summary: Sinhronizira aktualne dogodke iz javnega vira
+      description: Periodična sinhronizacija se privzeto izvaja vsako minuto. Ob novem INCIDENT-u Traffic prek pogodbenega POST /notifications ustvari obvestilo, ko ima veljaven uporabniški bearer token. Dogodki, ki izginejo iz veljavnega vira, se označijo kot RESOLVED.
+      responses:
+        '200':
+          description: Rezultat sinhronizacije
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  imported: { type: integer, minimum: 0 }
+                  source: { type: string, example: PROMET.si RSS }
+                required: [imported, source]
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503':
+          description: Prometni vir ali users storitev ni dosegljiva
+  /traffic/events/{event_id}:
+    parameters:
+      - name: event_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[0-9a-fA-F]{24}$' }
     get:
       tags: [Traffic]
-      operationId: getTrafficIncidents
-      summary: Get traffic incidents and congestion
-      parameters:
-        - name: area
-          in: query
-          required: false
-          schema: { type: string }
-          description: Optional area to filter incidents.
+      operationId: getTrafficEvent
+      summary: Podrobnosti prometnega dogodka
       responses:
         '200':
-          description: Traffic incidents
+          description: Prometni dogodek
           content:
-            application/json: {}
+            application/json:
+              schema: { $ref: '#/components/schemas/TrafficEvent' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Traffic]
+      operationId: updateTrafficEvent
+      summary: Posodobi podatke prometnega dogodka
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TrafficEventUpdate' }
+      responses:
+        '200':
+          description: Posodobljen prometni dogodek
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TrafficEvent' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Traffic]
+      operationId: deleteTrafficEvent
+      summary: Izbriši prometni dogodek
+      responses:
+        '200':
+          description: Dogodek je izbrisan
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: boolean }
+                required: [deleted]
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /traffic/events/{event_id}/status:
+    put:
+      tags: [Traffic]
+      operationId: updateTrafficEventStatus
+      summary: Spremeni status prometnega dogodka
+      parameters:
+        - name: event_id
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[0-9a-fA-F]{24}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EventStatusUpdate' }
+      responses:
+        '200':
+          description: Posodobljen prometni dogodek
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TrafficEvent' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    EventType:
+      type: string
+      enum: [INCIDENT, CONGESTION, ROAD_CLOSURE]
+    EventStatus:
+      type: string
+      enum: [ACTIVE, PLANNED, RESOLVED, CANCELLED]
+    TrafficEvent:
+      type: object
+      properties:
+        id: { type: string, pattern: '^[0-9a-fA-F]{24}$' }
+        type: { $ref: '#/components/schemas/EventType' }
+        location: { type: string }
+        description: { type: string }
+        status: { $ref: '#/components/schemas/EventStatus' }
+      required: [id, type, location, description, status]
+    TrafficEventInput:
+      type: object
+      properties:
+        type: { $ref: '#/components/schemas/EventType' }
+        location: { type: string, minLength: 1, maxLength: 300 }
+        description: { type: string, minLength: 1, maxLength: 2000 }
+        status:
+          allOf: [{ $ref: '#/components/schemas/EventStatus' }]
+          default: ACTIVE
+      required: [type, location, description]
+      additionalProperties: false
+    TrafficEventUpdate:
+      type: object
+      properties:
+        type: { $ref: '#/components/schemas/EventType' }
+        location: { type: string, minLength: 1, maxLength: 300 }
+        description: { type: string, minLength: 1, maxLength: 2000 }
+      minProperties: 1
+      additionalProperties: false
+    EventStatusUpdate:
+      type: object
+      properties:
+        status: { $ref: '#/components/schemas/EventStatus' }
+      required: [status]
+      additionalProperties: false
+  responses:
+    Unauthorized:
+      description: Manjka ali je neveljaven uporabniški token
+    UsersUnavailable:
+      description: Users storitev ni dosegljiva
+    NotFound:
+      description: Dogodek ni najden
+    BadRequest:
+      description: Ni podanih polj za posodobitev

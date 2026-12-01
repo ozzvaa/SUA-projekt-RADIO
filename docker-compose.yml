@@ -80,6 +80,40 @@ services:
       payments-api:
         condition: service_started
 
+  traffic-db:
+    image: mongo:8
+    restart: unless-stopped
+    ports:
+      - "${TRAFFIC_DATABASE_PORT:-7006}:27017"
+    volumes:
+      - traffic_mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - sua-services-network
+
+  traffic-api:
+    build: ./services/traffic
+    restart: unless-stopped
+    environment:
+      TRAFFIC_DATABASE_URL: ${TRAFFIC_DATABASE_URL:-mongodb://traffic-db:27017/traffic_db}
+      USERS_API_URL: ${USERS_API_URL:-http://users-api:8000}
+      NOTIFICATIONS_API_URL: ${NOTIFICATIONS_API_URL:-http://notifications-api:8000}
+      TRAFFIC_SYNC_INTERVAL_SECONDS: ${TRAFFIC_SYNC_INTERVAL_SECONDS:-60}
+      TRAFFIC_PROVIDER_URL: ${TRAFFIC_PROVIDER_URL:-https://www.promet.si/dc/b2b.dogodki.rss}
+    ports:
+      - "${TRAFFIC_API_PORT:-9006}:8000"
+    networks:
+      - sua-services-network
+    depends_on:
+      traffic-db:
+        condition: service_healthy
+      users-api:
+        condition: service_started
+
   payments-db:
     image: mongo:8
     restart: unless-stopped
@@ -226,7 +260,9 @@ volumes:
   weather_postgres_data:
   notifications_postgres_data:
   payments_mongo_data:
+  traffic_mongo_data:
   stripe_webhook_secret:
+
 
 networks:
   sua-services-network:
