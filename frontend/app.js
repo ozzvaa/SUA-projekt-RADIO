@@ -5,7 +5,7 @@ const $ = (selector) => document.querySelector(selector);
 const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const query = new URLSearchParams(window.location.search);
 const checkoutResult = ['success', 'cancel'].includes(query.get('checkout')) ? query.get('checkout') : null;
-const state = { token: localStorage.getItem(KEY), username: '', role: '', userId: '', tab: checkoutResult ? 'payments' : 'ads', checkout: checkoutResult ? { result: checkoutResult, paymentId: query.get('paymentId'), attempts: 0 } : null, paymentDetails: null };
+const state = { token: localStorage.getItem(KEY), username: '', role: '', userId: '', tab: checkoutResult ? 'payments' : 'ads', checkout: checkoutResult ? { result: checkoutResult, paymentId: query.get('paymentId'), attempts: 0 } : null, paymentDetails: null, weatherEdit: null };
 let paymentRefreshTimer;
 
 function toast(message, error = false) {
@@ -30,7 +30,7 @@ async function api(service, path, options = {}) {
 }
 const send = (service, path, method, data) => api(service, path, { method, ...(data === undefined ? {} : { body: JSON.stringify(data) }) });
 const idPath = (id) => encodeURIComponent(id);
-function clearSession() { clearTimeout(paymentRefreshTimer); localStorage.removeItem(KEY); state.token = null; state.role = ''; state.username = ''; state.paymentDetails = null; state.checkout = null; $('#auth').hidden = false; $('#workspace').hidden = true; $('#account').innerHTML = ''; }
+function clearSession() { clearTimeout(paymentRefreshTimer); localStorage.removeItem(KEY); state.token = null; state.role = ''; state.username = ''; state.paymentDetails = null; state.checkout = null; state.weatherEdit = null; $('#auth').hidden = false; $('#workspace').hidden = true; $('#account').innerHTML = ''; }
 function authView() {
   $('#auth').hidden = true; $('#workspace').hidden = false;
   $('#account').innerHTML = `<span class="small">${escape(state.username || state.role)}</span> <button class="secondary" id="logout">Odjava</button>`;
@@ -89,10 +89,23 @@ const panels = {
   },
   async weather() {
     const locations = await api('weather', '/locations');
-    const reports = await Promise.all(locations.map(async (l) => { try { return await api('weather', `/reports?locationId=${idPath(l.id)}`); } catch { return []; } }));
+    const reports = await Promise.all(locations.map((l) => api('weather', `/reports?locationId=${idPath(l.id)}`)));
     const write = state.role === 'station';
     return heading('Vreme', `<span class="badge">${locations.length} lokacij</span>`) + (write ? form('location', field('name', 'Ime lokacije', 'text', '', true), 'Dodaj lokacijo') : '') +
-      cards(locations, (l, i) => `<article class="card"><h3>${escape(l.name)}</h3><p class="meta">${escape(l.country || '')} · ${escape(l.latitude)}, ${escape(l.longitude)}</p>${reports[i].length ? reports[i].map((r) => `<p>${escape(r.text)} <small class="small">${escape(date(r.createdAt))}</small></p>`).join('') : '<p>Ni poročil.</p>'}${write && l.stationId === state.userId ? actions('weather', l.id, [['report', 'Novo poročilo'], ['edit', 'Preimenuj'], ['delete', 'Izbriši', true]]) : ''}</article>`);
+      cards(locations, (l, i) => {
+        const owned = write && l.stationId === state.userId;
+        const editingLocation = owned && state.weatherEdit?.type === 'location' && state.weatherEdit.id === l.id;
+        const locationForm = editingLocation ? `<form class="box" data-form="location-update" data-id="${escape(l.id)}"><h3>Uredi lokacijo</h3>${field('name', 'Ime lokacije', 'text', l.name, true)}<div class="form-grid"><label>Zemljepisna širina<input name="latitude" type="number" step="any" min="-90" max="90" value="${escape(l.latitude)}" required></label><label>Zemljepisna dolžina<input name="longitude" type="number" step="any" min="-180" max="180" value="${escape(l.longitude)}" required></label></div><button class="primary" type="submit">Shrani lokacijo</button> <button class="secondary" type="button" data-action="weather:closeedit">Prekliči</button></form>` : '';
+        const reportCards = reports[i].length ? reports[i].map((r) => {
+          const editingReport = owned && state.weatherEdit?.type === 'report' && state.weatherEdit.id === r.id;
+          return `<div class="weather-report"><p>${escape(r.text)}</p><p class="meta">${escape(r.temperature)} °C · vlaga ${escape(r.humidity)} % · veter ${escape(r.windSpeed)} km/h · koda ${escape(r.weatherCode)}</p><p class="meta">${escape(date(r.createdAt))}</p>` +
+            (owned ? actions('weather', r.id, [['editreport', 'Uredi besedilo'], ['deletereport', 'Izbriši poročilo', true]]) : '') +
+            (editingReport ? `<form class="box" data-form="report-update" data-id="${escape(r.id)}"><label>Besedilo poročila<textarea name="text" required>${escape(r.text)}</textarea></label><button class="primary" type="submit">Shrani poročilo</button> <button class="secondary" type="button" data-action="weather:closeedit">Prekliči</button></form>` : '') + '</div>';
+        }).join('') : '<p>Ni poročil.</p>';
+        return `<article class="card"><h3>${escape(l.name)}</h3><p class="meta">${escape(l.country || '')} · ${escape(l.latitude)}, ${escape(l.longitude)}</p>` +
+          (owned ? actions('weather', l.id, [['report', 'Novo poročilo'], ['editlocation', 'Uredi lokacijo'], ['deletelocation', 'Izbriši lokacijo', true]]) : '') +
+          locationForm + reportCards + '</article>';
+      });
   },
   async notifications() {
     const station = state.role === 'station';
@@ -211,6 +224,17 @@ document.addEventListener('click', async (event) => {
     else if (action === 'read' || action === 'unread') await send('notifications', `/notifications/${idPath(id)}/read`, 'PUT', { isRead: action === 'read' });
     else if (action === 'status') { const status = prompt('Status: ACTIVE, PLANNED, RESOLVED ali CANCELLED'); if (!status) return; await send('traffic', `/traffic/events/${idPath(id)}/status`, 'PUT', { status: status.toUpperCase() }); }
     else if (action === 'report') await send('weather', '/reports', 'POST', { locationId: id });
+    else if (action === 'editlocation' || action === 'editreport') {
+      state.weatherEdit = { type: action === 'editlocation' ? 'location' : 'report', id };
+      await render();
+      return;
+    }
+    else if (action === 'closeedit') { state.weatherEdit = null; await render(); return; }
+    else if (action === 'deletelocation' || action === 'deletereport') {
+      if (!confirm(action === 'deletelocation' ? 'Izbrišem lokacijo in vsa njena poročila?' : 'Izbrišem to poročilo?')) return;
+      await send('weather', action === 'deletelocation' ? `/locations/${idPath(id)}` : `/reports/${idPath(id)}`, 'DELETE');
+      state.weatherEdit = null;
+    }
     else if (action === 'checkout') { const result = await send('payments', `/payments/${idPath(id)}/checkout`, 'POST'); checkout(result.checkoutUrl); }
     else if (action === 'email') { const email = prompt('E-pošta za potrdilo:'); if (!email) return; await send('payments', `/payments/${idPath(id)}/receipt-email`, 'PUT', { email }); }
     else if (action === 'billing') { const name = prompt('Ime za račun:'); if (!name) return; const address = prompt('Naslov za račun:'); if (!address) return; await send('payments', `/payments/${idPath(id)}/billing-details`, 'PUT', { name, address }); }
@@ -226,6 +250,14 @@ $('#panel').addEventListener('submit', async (event) => {
     if (f.dataset.form === 'obituary') { data.funeral_at = new Date(data.funeral_at).toISOString(); await send('obituaries', '/obituaries', 'POST', data); }
     if (f.dataset.form === 'traffic') await send('traffic', '/traffic/events', 'POST', data);
     if (f.dataset.form === 'location') await send('weather', '/locations', 'POST', data);
+    if (f.dataset.form === 'location-update') {
+      await send('weather', `/locations/${idPath(f.dataset.id)}`, 'PUT', { name: data.name, latitude: Number(data.latitude), longitude: Number(data.longitude) });
+      state.weatherEdit = null;
+    }
+    if (f.dataset.form === 'report-update') {
+      await send('weather', `/reports/${idPath(f.dataset.id)}`, 'PUT', { text: data.text });
+      state.weatherEdit = null;
+    }
     if (f.dataset.form === 'notification') await send('notifications', '/notifications', 'POST', data);
     if (f.dataset.form === 'profile') { const updates = Object.fromEntries(Object.entries(data).filter(([, v]) => v)); if (!Object.keys(updates).length) throw new Error('Vnesi vsaj eno spremembo.'); await send('users', '/users/update', 'PUT', updates); if (updates.username) state.username = updates.username; authView(); }
     toast('Uspešno shranjeno.'); await render();

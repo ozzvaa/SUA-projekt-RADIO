@@ -85,6 +85,8 @@ nav { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid #ddd; }
 .empty { border: 1px dashed #bbb; padding: 28px; color: #666; text-align: center; }
 .section-title { margin: 28px 0 12px; }
 .notification-content { margin-top: 12px; }
+.weather-report { border-top: 1px solid #ddd; margin-top: 16px; padding-top: 14px; }
+.weather-report .box { margin: 12px 0; }
 .value { font-size: 22px; font-weight: 700; }
 #toast {
   position: fixed;
