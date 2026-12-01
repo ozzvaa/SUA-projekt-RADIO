@@ -8,8 +8,7 @@ import { quote } from '../source.js';
 import type { Payment } from '../types.js';
 
 export function registerPaymentRoutes(app: Express): void {
-app.post('/payments', asyncRoute(async (req, res) => {
-  internalAuth(req);
+async function createOrReusePayment(req: Request): Promise<{ payment: Payment; created: boolean }> {
   const { userId } = await userAuth(req);
   const { source, sourceId } = req.body ?? {};
   if ((source !== 'ad' && source !== 'obituary') || typeof sourceId !== 'string' || !sourceId.trim()) throw new HttpError(400, 'Valid source and sourceId required');
@@ -29,7 +28,30 @@ app.post('/payments', asyncRoute(async (req, res) => {
   }
   if (!result) throw new HttpError(500, 'Could not create payment');
   if (result.userId !== userId || result.amountCents !== current.amountCents) throw new HttpError(409, 'Existing payment has different owner or price');
-  res.status(result.id === record.id ? 201 : 200).json(publicPayment(result));
+  return { payment: result, created: result.id === record.id };
+}
+// The browser may prepare a draft. Ownership and price are checked with the source service.
+app.post('/payments/prepare', asyncRoute(async (req, res) => {
+  const { payment, created } = await createOrReusePayment(req);
+  if (payment.status !== 'canceled') {
+    res.status(created ? 201 : 200).json(publicPayment(payment));
+    return;
+  }
+  // Keep the payment ID and checkoutAttempt, but discard the expired Stripe session.
+  const revived = await payments.findOneAndUpdate(
+    { id: payment.id, userId: payment.userId, status: 'canceled' },
+    { $set: { status: 'draft', updatedAt: new Date() }, $unset: { sessionId: '', checkoutUrl: '' } },
+    { returnDocument: 'after' },
+  );
+  const current = revived ?? await payments.findOne({ id: payment.id, userId: payment.userId });
+  if (!current) throw new HttpError(409, 'Payment state changed');
+  res.json(publicPayment(current));
+}));
+// Source services keep using the service-key-protected route before starting Checkout.
+app.post('/payments', asyncRoute(async (req, res) => {
+  internalAuth(req);
+  const { payment, created } = await createOrReusePayment(req);
+  res.status(created ? 201 : 200).json(publicPayment(payment));
 }));
 
 function publicPayment(payment: Payment) {

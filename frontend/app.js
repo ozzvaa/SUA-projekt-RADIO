@@ -4,22 +4,8 @@ const names = { ads: 'Oglasi', obituaries: 'Osmrtnice', traffic: 'Promet', weath
 const $ = (selector) => document.querySelector(selector);
 const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const query = new URLSearchParams(window.location.search);
-
-const checkoutResult = ['success', 'cancel'].includes(query.get('checkout'))
-  ? query.get('checkout')
-  : null;
-
-const state = {
-  token: localStorage.getItem(KEY),
-  username: '',
-  role: '',
-  userId: '',
-  tab: checkoutResult ? 'payments' : 'ads',
-  checkout: checkoutResult
-    ? { result: checkoutResult, paymentId: query.get('paymentId'), attempts: 0 }
-    : null
-};
-
+const checkoutResult = ['success', 'cancel'].includes(query.get('checkout')) ? query.get('checkout') : null;
+const state = { token: localStorage.getItem(KEY), username: '', role: '', userId: '', tab: checkoutResult ? 'payments' : 'ads', checkout: checkoutResult ? { result: checkoutResult, paymentId: query.get('paymentId'), attempts: 0 } : null, paymentDetails: null };
 let paymentRefreshTimer;
 
 function toast(message, error = false) {
@@ -44,7 +30,7 @@ async function api(service, path, options = {}) {
 }
 const send = (service, path, method, data) => api(service, path, { method, ...(data === undefined ? {} : { body: JSON.stringify(data) }) });
 const idPath = (id) => encodeURIComponent(id);
-function clearSession() {   clearTimeout(paymentRefreshTimer); localStorage.removeItem(KEY); state.token = null; state.role = ''; state.username = ''; $('#auth').hidden = false; $('#workspace').hidden = true; $('#account').innerHTML = ''; }
+function clearSession() { clearTimeout(paymentRefreshTimer); localStorage.removeItem(KEY); state.token = null; state.role = ''; state.username = ''; state.paymentDetails = null; state.checkout = null; $('#auth').hidden = false; $('#workspace').hidden = true; $('#account').innerHTML = ''; }
 function authView() {
   $('#auth').hidden = true; $('#workspace').hidden = false;
   $('#account').innerHTML = `<span class="small">${escape(state.username || state.role)}</span> <button class="secondary" id="logout">Odjava</button>`;
@@ -88,12 +74,12 @@ const panels = {
     const costOptions = costs.map((c) => `<option value="${escape(c.id)}">${escape(c.title)} · ${escape(c.price)} €</option>`).join('');
     return heading('Oglasi', `<span class="badge">${mine.length} mojih / ${published.length} objavljenih</span>`) +
       form('ad', `${field('title', 'Naslov', 'text', '', true)}${field('description', 'Opis')}<label>Trajanje / cena<select name="cost_class_id" required><option value="">Izberi paket</option>${costOptions}</select></label><label>Oznake (več izbir)<select name="tags" multiple size="4">${tagOptions}</select></label><label class="full">Vsebina<textarea name="content"></textarea></label>`, 'Nov oglas') +
-      '<h3>Moji oglasi</h3>' + cards(mine, (a) => `<article class="card"><span class="badge">${escape(a.status)}</span><h3>${escape(a.title)}</h3><p>${escape(a.description || a.content)}</p><p class="meta">Paket: ${escape(a.cost_class_id || '—')} · ${escape(a.id)}</p>${actions('ads', a.id, a.status === 'draft' ? [['edit', 'Uredi'], ['submit', 'Plačaj'], ['delete', 'Izbriši', true]] : [['delete', 'Izbriši', true]])}</article>`) +
+      '<h3>Moji oglasi</h3>' + cards(mine, (a) => `<article class="card"><span class="badge">${escape(a.status)}</span><h3>${escape(a.title)}</h3><p>${escape(a.description || a.content)}</p><p class="meta">Paket: ${escape(a.cost_class_id || '—')} · ${escape(a.id)}</p>${actions('ads', a.id, a.status === 'draft' ? [['edit', 'Uredi'], ['prepare', 'Pripravi plačilo'], ['delete', 'Izbriši', true]] : a.status === 'pending' ? [] : [['delete', 'Izbriši', true]])}</article>`) +
       '<h3 class="section-title">Objavljeni oglasi</h3>' + cards(published, (a) => `<article class="card"><h3>${escape(a.title)}</h3><p>${escape(a.description)}</p><p class="meta">${escape((a.tags || []).join(', '))}</p></article>`);
   },
   async obituaries() {
     const rows = await api('obituaries', '/obituaries');
-    return heading('Osmrtnice', `<span class="badge">${rows.length} zapisov</span>`) + (state.role === 'user' ? form('obituary', `${field('deceased_name', 'Ime pokojne osebe', 'text', '', true)}${field('funeral_location', 'Kraj pogreba', 'text', '', true)}${field('funeral_at', 'Datum in ura pogreba', 'datetime-local', '', true)}<label class="full">Opis<textarea name="description" required></textarea></label>`, 'Nova osmrtnica') : '<p class="muted">Postaja vidi objavljene osmrtnice.</p>') + cards(rows, (o) => `<article class="card"><span class="badge">${escape(o.status)}</span><h3>${escape(o.deceased_name)}</h3><p>${escape(o.description)}</p><p class="meta">${escape(o.funeral_location)} · ${escape(date(o.funeral_at))}</p>${state.role === 'user' ? actions('obituaries', o.id, o.status === 'draft' ? [['edit', 'Uredi'], ['submit', 'Plačaj'], ['cancel', 'Prekliči'], ['delete', 'Izbriši', true]] : o.status === 'paid' ? [['publish', 'Objavi'], ['cancel', 'Prekliči']] : o.status === 'pending' ? [['cancel', 'Prekliči']] : []) : ''}</article>`);
+    return heading('Osmrtnice', `<span class="badge">${rows.length} zapisov</span>`) + (state.role === 'user' ? form('obituary', `${field('deceased_name', 'Ime pokojne osebe', 'text', '', true)}${field('funeral_location', 'Kraj pogreba', 'text', '', true)}${field('funeral_at', 'Datum in ura pogreba', 'datetime-local', '', true)}<label class="full">Opis<textarea name="description" required></textarea></label>`, 'Nova osmrtnica') : '<p class="muted">Postaja vidi objavljene osmrtnice.</p>') + cards(rows, (o) => `<article class="card"><span class="badge">${escape(o.status)}</span><h3>${escape(o.deceased_name)}</h3><p>${escape(o.description)}</p><p class="meta">${escape(o.funeral_location)} · ${escape(date(o.funeral_at))}</p>${state.role === 'user' ? actions('obituaries', o.id, o.status === 'draft' ? [['edit', 'Uredi'], ['prepare', 'Pripravi plačilo'], ['cancel', 'Prekliči'], ['delete', 'Izbriši', true]] : o.status === 'paid' ? [['publish', 'Objavi'], ['cancel', 'Prekliči']] : o.status === 'pending' ? [['cancel', 'Prekliči']] : []) : ''}</article>`);
   },
   async traffic() {
     const rows = await api('traffic', '/traffic/events');
@@ -117,32 +103,46 @@ const panels = {
   },
   async payments() {
     const rows = await api('payments', '/payments');
+    const detail = state.paymentDetails && (rows.find((p) => p.id === state.paymentDetails.id) || state.paymentDetails);
+    const detailsHtml = detail ? `<div class="box"><h3>Podrobnosti plačila</h3>` +
+      `<p>ID: ${escape(detail.id)}</p><p>Vir: ${escape(detail.source)} · ${escape(detail.sourceId)}</p>` +
+      `<p>Status: ${escape(detail.status)} · Znesek: ${escape((detail.amountCents / 100).toFixed(2))} €</p>` +
+      `<p>Podatki za račun: ${escape(detail.billingDetails?.name || '—')}, ${escape(detail.billingDetails?.address || '—')}</p>` +
+      `<p>E-pošta za potrdilo: ${escape(detail.receiptEmail || '—')}</p>` +
+      `<p>Ustvarjeno: ${escape(date(detail.createdAt))} · Posodobljeno: ${escape(date(detail.updatedAt))}</p>` +
+      actions('payments', detail.id, [['details', 'Osveži podrobnosti'], ['closedetails', 'Zapri']]) + '</div>' : '';
     let message = '';
-  
     if (state.checkout) {
       const payment = rows.find((p) => p.id === state.checkout.paymentId);
-  
-      if (state.checkout.result === 'cancel') {
-        message = 'Postopek plačila je bil prekinjen. Če želiš, ga lahko nadaljuješ spodaj.';
-      } else if (payment?.status === 'paid') {
-        message = 'Plačilo je potrjeno. Če gre za osmrtnico, jo lahko zdaj objaviš v zavihku Osmrtnice.';
-      } else if (payment?.status === 'failed' || payment?.status === 'canceled') {
-        message = `Plačilo ni bilo potrjeno (status: ${payment.status}).`;
-      } else {
+      if (state.checkout.result === 'cancel') message = 'Postopek plačila je bil prekinjen. Če želiš, ga lahko nadaljuješ spodaj.';
+      else if (payment?.status === 'paid') message = 'Plačilo je potrjeno. Če gre za osmrtnico, jo lahko zdaj objaviš v zavihku Osmrtnice.';
+      else if (payment?.status === 'failed' || payment?.status === 'canceled') message = `Plačilo ni bilo potrjeno (status: ${payment.status}).`;
+      else {
         message = 'Vrnili ste se iz Stripe. Čakam na potrditev plačila; trenutno stanje je prikazano spodaj.';
-  
-        if (state.checkout.attempts++ < 10) {
-          paymentRefreshTimer = setTimeout(() => {
-            if (state.token && state.tab === 'payments') render();
-          }, 2000);
-        }
+        if (state.checkout.attempts++ < 10) paymentRefreshTimer = setTimeout(() => { if (state.token && state.tab === 'payments') render(); }, 2000);
       }
     }
-  
-    return heading('Plačila', `<span class="badge">${rows.length} plačil</span>`)
-      + (message ? `<div class="box" role="status">${escape(message)}</div>` : '')
-      + '<p class="muted">Novo plačilo ustvariš pri oddaji oglasa ali osmrtnice.</p>'
-      + cards(rows, (p) => `<article class="card"><span class="badge">${escape(p.status)}</span><h3>${escape(p.source === 'ad' ? 'Oglas' : 'Osmrtnica')}</h3><p class="value">${escape((p.amountCents / 100).toFixed(2))} €</p><p class="meta">${escape(p.id)} · ${escape(date(p.createdAt))}</p>${actions('payments', p.id, [...(p.status !== 'paid' ? [['checkout', 'Nadaljuj plačilo']] : []), ...(p.status === 'draft' ? [['email', 'E-pošta za račun'], ['billing', 'Podatki za račun']] : [])])}</article>`);
+    return heading('Plačila', `<span class="badge">${rows.length} plačil</span>`) +
+      (message ? `<div class="box" role="status">${escape(message)}</div>` : '') +
+      detailsHtml +
+      '<p class="muted">Pripravi plačilo pri oglasu ali osmrtnici, vnesi podatke za račun in nato nadaljuj na Stripe.</p>' +
+      cards(rows, (p) => {
+        const draft = p.status === 'draft';
+        const ready = Boolean(p.billingDetails?.name && p.billingDetails?.address);
+        const buttons = [
+          ['details', 'Podrobnosti'],
+          ...(draft ? [['billing', ready ? 'Uredi podatke za račun' : 'Podatki za račun'], ['email', 'E-pošta za potrdilo'], ...(ready ? [['submitprepared', 'Plačaj s Stripe']] : []), ['canceldraft', 'Prekliči osnutek', true]] : []),
+          ...(['pending', 'failed'].includes(p.status) ? [['checkout', 'Nadaljuj plačilo']] : []),
+          ...(p.status === 'pending' ? [['cancelcheckout', 'Prekini odprto sejo', true]] : []),
+          ...(p.status === 'canceled' ? [['restart', 'Pripravi znova']] : []),
+        ];
+        return `<article class="card"><span class="badge">${escape(p.status)}</span>` +
+          `<h3>${escape(p.source === 'ad' ? 'Oglas' : 'Osmrtnica')}</h3>` +
+          `<p class="value">${escape((p.amountCents / 100).toFixed(2))} €</p>` +
+          `<p class="meta">${escape(p.id)} · ${escape(date(p.createdAt))}</p>` +
+          (draft ? `<p>${ready ? `Račun: ${escape(p.billingDetails.name)}, ${escape(p.billingDetails.address)}` : 'Najprej vnesi podatke za račun.'}</p>` : '') +
+          actions('payments', p.id, buttons) + '</article>';
+      });
   },
   async users() {
     return heading('Moj profil') + `<div class="box"><p>ID: ${escape(state.userId)}</p><p>Vloga: <span class="badge">${escape(state.role)}</span></p></div>` + form('profile', `${field('username', 'Novo uporabniško ime')}${field('email', 'E-pošta', 'email')}${field('password', 'Novo geslo', 'password')}`, 'Posodobi profil');
@@ -172,7 +172,39 @@ document.addEventListener('click', async (event) => {
   const [service, action] = button.dataset.action.split(':'); const id = button.dataset.id; button.disabled = true;
   try {
     if (action === 'delete' || action === 'cancel') { if (!confirm(`Res želiš ${action === 'delete' ? 'izbrisati' : 'preklicati'} zapis?`)) return; await send(service, service === 'ads' ? `/ads/${idPath(id)}` : service === 'obituaries' ? `/obituaries/${idPath(id)}${action === 'cancel' ? '/cancel' : ''}` : service === 'traffic' ? `/traffic/events/${idPath(id)}` : service === 'weather' ? `/locations/${idPath(id)}` : `/notifications/${idPath(id)}`, action === 'cancel' ? 'PUT' : 'DELETE'); }
-    else if (action === 'submit') { const result = await send(service, service === 'ads' ? `/ads/submit/${idPath(id)}` : `/obituaries/${idPath(id)}/submit`, 'POST'); toast('Odpiram Stripe Checkout …'); checkout(result.checkoutUrl); }
+    else if (action === 'prepare') {
+      await send('payments', '/payments/prepare', 'POST', { source: service === 'ads' ? 'ad' : 'obituary', sourceId: id });
+      state.tab = 'payments';
+      toast('Plačilo je pripravljeno. Vnesi podatke za račun, nato klikni Plačaj s Stripe.');
+      await render();
+      return;
+    }
+    else if (action === 'submitprepared') {
+      const payment = await api('payments', `/payments/${idPath(id)}`);
+      if (payment.status !== 'draft' || !payment.billingDetails?.name || !payment.billingDetails?.address) throw new Error('Najprej vnesi podatke za račun.');
+      const sourceService = payment.source === 'ad' ? 'ads' : 'obituaries';
+      const path = payment.source === 'ad' ? `/ads/submit/${idPath(payment.sourceId)}` : `/obituaries/${idPath(payment.sourceId)}/submit`;
+      const result = await send(sourceService, path, 'POST');
+      checkout(result.checkoutUrl);
+      return;
+    }
+    else if (action === 'details') {
+      state.paymentDetails = await api('payments', `/payments/${idPath(id)}`);
+      state.tab = 'payments';
+      await render();
+      return;
+    }
+    else if (action === 'closedetails') { state.paymentDetails = null; await render(); return; }
+    else if (action === 'canceldraft' || action === 'cancelcheckout') {
+      if (!confirm(action === 'canceldraft' ? 'Res želiš preklicati osnutek plačila?' : 'Res želiš prekiniti odprto Stripe sejo?')) return;
+      await send('payments', `/payments/${idPath(id)}${action === 'cancelcheckout' ? '/checkout' : ''}`, 'DELETE');
+      state.paymentDetails = null;
+    }
+    else if (action === 'restart') {
+      const payment = await api('payments', `/payments/${idPath(id)}`);
+      await send('payments', '/payments/prepare', 'POST', { source: payment.source, sourceId: payment.sourceId });
+      state.paymentDetails = null;
+    }
     else if (action === 'publish') await send('obituaries', `/obituaries/${idPath(id)}/publish`, 'POST');
     else if (action === 'sync') { const result = await send('traffic', '/traffic/events/sync', 'POST'); toast(`Uvoženih dogodkov: ${result.imported}`); }
     else if (action === 'readall') await send('notifications', '/notifications/read', 'PUT');
