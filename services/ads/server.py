@@ -78,6 +78,13 @@ async def lifespan(app: FastAPI):
         base_url=os.getenv("PAYMENTS_API_URL", "http://payments-api:8000"),
         timeout=5.0
     )
+    app.state.notifications_api = httpx.Client(
+        base_url=os.getenv(
+            "NOTIFICATIONS_API_URL",
+            "http://notifications-api:8000"
+        ),
+        timeout=5.0
+    )
     app.state.internal_key = os.getenv("PAYMENTS_INTERNAL_KEY")
 
     # Seed initial data
@@ -86,6 +93,7 @@ async def lifespan(app: FastAPI):
     app.state.users_api.close()
     app.state.payments_api.close()
     app.state.mongo_client.close()
+    app.state.notifications_api.close()
 
 openapi_tags = [
     {
@@ -120,9 +128,9 @@ app.add_middleware(
 
 @app.get("/ads/tags", response_model=list[TagModel],
          tags=["Advertisement Metadata"],
-    summary="Get advertisement tags",
-    description="Returns all available tags that can be assigned to advertisements."
-)
+         summary="Get advertisement tags",
+         description="Returns all available tags that can be assigned to advertisements."
+         )
 def get_tags():
     tags = app.state.tags.find(
         {},
@@ -138,10 +146,10 @@ def get_tags():
     ]
 
 
-@app.get("/ads/cost_classes", response_model=list[CostClass],  tags=["Advertisement Metadata"],
-    summary="Get pricing classes",
-    description="Returns all available advertisement pricing classes, including their prices and durations."
-)
+@app.get("/ads/cost_classes", response_model=list[CostClass], tags=["Advertisement Metadata"],
+         summary="Get pricing classes",
+         description="Returns all available advertisement pricing classes, including their prices and durations."
+         )
 def get_cost_classes():
     cost_classes = app.state.cost_classes.find(
         {},
@@ -151,10 +159,10 @@ def get_cost_classes():
     return [CostClass(**cost_class) for cost_class in cost_classes]
 
 
-@app.get("/ads", response_model=list[AdResponse],  tags=["Advertisements"],
-    summary="List published advertisements",
-    description="Returns published advertisements. Results can optionally be filtered by tag and pricing class."
-)
+@app.get("/ads", response_model=list[AdResponse], tags=["Advertisements"],
+         summary="List published advertisements",
+         description="Returns published advertisements. Results can optionally be filtered by tag and pricing class."
+         )
 def list_published_ads(
         tag_id: Optional[Literal["tag_food", "tag_sport", "tag_technology", "tag_culture", "tag_events"]] = None,
         cost_class_id: Optional[Literal["cost_short", "cost_medium", "cost_long"]] = None
@@ -172,19 +180,19 @@ def list_published_ads(
     ]
 
 
-@app.get("/ads/list", response_model=list[Ad],   tags=["Advertisements"],
-    summary="List my advertisements",
-    description="Returns all advertisements belonging to the authenticated user, including drafts and pending advertisements."
-)
+@app.get("/ads/list", response_model=list[Ad], tags=["Advertisements"],
+         summary="List my advertisements",
+         description="Returns all advertisements belonging to the authenticated user, including drafts and pending advertisements."
+         )
 def list_my_ads(authentication: AuthenticateResponse = Depends(get_current_user)):
     ads = app.state.ads.find({"owner_id": str(authentication.user_id)})
     return [Ad(id=str(ad.pop("_id")), **ad) for ad in ads]
 
 
-@app.get("/ads/{ad_id}", response_model=Ad , tags=["Advertisements"],
-    summary="Get advertisement",
-    description="Retrieves an advertisement by its unique ID."
-)
+@app.get("/ads/{ad_id}", response_model=Ad, tags=["Advertisements"],
+         summary="Get advertisement",
+         description="Retrieves an advertisement by its unique ID."
+         )
 def get_ad(ad_id: str):
     if not ObjectId.is_valid(ad_id):
         raise HTTPException(status_code=404, detail="Advertisement not found")
@@ -196,10 +204,10 @@ def get_ad(ad_id: str):
     return Ad(id=str(ad.pop("_id")), **ad)
 
 
-@app.post("/ads/create", status_code=201, response_model=Ad,  tags=["Advertisements"],
-    summary="Create advertisement",
-    description="Creates a new advertisement in draft status for the authenticated user. Validates submitted tags."
-)
+@app.post("/ads/create", status_code=201, response_model=Ad, tags=["Advertisements"],
+          summary="Create advertisement",
+          description="Creates a new advertisement in draft status for the authenticated user. Validates submitted tags."
+          )
 def create_ad(new_ad: CreateAd, authentication: AuthenticateResponse = Depends(get_current_user)):
     available_tags = {
         tag["id"]
@@ -228,10 +236,10 @@ def create_ad(new_ad: CreateAd, authentication: AuthenticateResponse = Depends(g
     return Ad(**ad)
 
 
-@app.put("/ads/{ad_id}", response_model=Ad,  tags=["Advertisements"],
-    summary="Update advertisement",
-    description="Updates an existing draft advertisement owned by the authenticated user. Published advertisements cannot be edited."
-)
+@app.put("/ads/{ad_id}", response_model=Ad, tags=["Advertisements"],
+         summary="Update advertisement",
+         description="Updates an existing draft advertisement owned by the authenticated user. Published advertisements cannot be edited."
+         )
 def update_ad(
         ad_id: str,
         update: UpdateAd,
@@ -273,10 +281,91 @@ def update_ad(
     return Ad(id=str(updated_ad.pop("_id")), **updated_ad)
 
 
-@app.post("/ads/submit/{ad_id}",  tags=["Advertisements"],
-    summary="Submit advertisement for publishing",
-    description="Initiates the payment process for an advertisement. After successful payment, the advertisement can be published."
+@app.delete(
+    "/ads/{ad_id}",
+    tags=["Advertisements"],
+    summary="Delete advertisement",
+    description="Permanently deletes an advertisement owned by the authenticated user."
 )
+def delete_ad(
+        ad_id: str,
+        authentication: AuthenticateResponse = Depends(get_current_user)
+):
+    if not ObjectId.is_valid(ad_id):
+        raise HTTPException(status_code=404, detail="Advertisement not found")
+
+    result = app.state.ads.delete_one({
+        "_id": ObjectId(ad_id),
+        "owner_id": str(authentication.user_id)
+    })
+
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Advertisement not found")
+
+    return {"message": "Advertisement deleted successfully"}
+
+
+@app.delete(
+    "/ads/{ad_id}/expire",
+    tags=["Advertisements"],
+    summary="Expire advertisement",
+    description="Changes the advertisement status to expired. The advertisement remains stored in the database."
+)
+def expire_ad(
+        ad_id: str,
+        authentication: AuthenticateResponse = Depends(get_current_user)
+):
+    if not ObjectId.is_valid(ad_id):
+        raise HTTPException(status_code=404, detail="Advertisement not found")
+
+    result = app.state.ads.update_one(
+        {
+            "_id": ObjectId(ad_id),
+            "owner_id": str(authentication.user_id)
+        },
+        {"$set": {"status": "expired"}}
+    )
+
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Advertisement not found")
+
+    return {"message": "Advertisement expired successfully"}
+
+@app.put(
+    "/ads/{ad_id}/restore",
+    tags=["Advertisements"],
+    summary="Restore advertisement",
+    description="Restores an expired advertisement by changing its status back to draft. Only the advertisement owner can perform this operation."
+)
+def restore_ad(
+        ad_id: str,
+        authentication: AuthenticateResponse = Depends(get_current_user)
+):
+    if not ObjectId.is_valid(ad_id):
+        raise HTTPException(status_code=404, detail="Advertisement not found")
+
+    result = app.state.ads.update_one(
+        {
+            "_id": ObjectId(ad_id),
+            "owner_id": str(authentication.user_id),
+            "status": "expired"
+        },
+        {"$set": {"status": "draft"}}
+    )
+
+    if result.matched_count == 0:
+        raise HTTPException(
+            status_code=404,
+            detail="Expired advertisement not found"
+        )
+
+    return {"message": "Advertisement restored successfully"}
+
+
+@app.post("/ads/submit/{ad_id}", tags=["Advertisements"],
+          summary="Submit advertisement for publishing",
+          description="Initiates the payment process for an advertisement. After successful payment, the advertisement can be published."
+          )
 def submit_ad(
         ad_id: str,
         credentials: HTTPAuthorizationCredentials = Depends(security),
@@ -330,6 +419,62 @@ def submit_ad(
         "checkoutUrl": checkout_response.json()["checkoutUrl"]
     }
 
+@app.post(
+    "/ads/{ad_id}/notify",
+    tags=["Advertisements"],
+    summary="Send advertisement notification",
+    description="Sends a notification containing the advertisement content to the Notifications service. Only published advertisements can be sent."
+)
+def notify_ad(
+        ad_id: str,
+        credentials: HTTPAuthorizationCredentials = Depends(security),
+        authentication: AuthenticateResponse = Depends(get_current_user)
+):
+    if not ObjectId.is_valid(ad_id):
+        raise HTTPException(status_code=404, detail="Advertisement not found")
+
+    ad = app.state.ads.find_one({
+        "_id": ObjectId(ad_id),
+        "owner_id": str(authentication.user_id),
+        "status": "published"
+    })
+
+    if not ad:
+        raise HTTPException(
+            status_code=404,
+            detail="Published advertisement not found"
+        )
+
+    try:
+        response = app.state.notifications_api.post(
+            "/notifications",
+            json={
+                "type": "ads",
+                "content": ad["content"]
+            }
+            ,headers = {"Authorization": f"Bearer {credentials.credentials}"}
+
+        )
+
+        response.raise_for_status()
+
+    except httpx.HTTPStatusError as e:
+        print(e)
+        raise HTTPException(
+            status_code=502,
+            detail="Notifications service rejected the request"
+        )
+
+    except httpx.RequestError:
+        raise HTTPException(
+            status_code=503,
+            detail="Notifications service unavailable"
+        )
+
+    return {
+        "message": "Advertisement notification sent successfully"
+    }
+
 
 def verify_internal_key(key: str | None):
     expected = os.getenv("PAYMENTS_INTERNAL_KEY")
@@ -337,10 +482,11 @@ def verify_internal_key(key: str | None):
         raise HTTPException(status_code=401, detail="Invalid service key")
 
 
-@app.get("/ads/internal/{ad_id}/payment/quote",  summary="Get advertisement payment quote",     tags=["Payments Integration"],
+@app.get("/ads/internal/{ad_id}/payment/quote", summary="Get advertisement payment quote",
+         tags=["Payments Integration"],
 
-    description="Returns the payment details for an advertisement. Requires a valid internal service key."
-)
+         description="Returns the payment details for an advertisement. Requires a valid internal service key."
+         )
 def get_payment_quote(ad_id: str, x_service_key: str | None = Header(default=None)):
     verify_internal_key(x_service_key)
     if not ObjectId.is_valid(ad_id):
@@ -360,10 +506,10 @@ def get_payment_quote(ad_id: str, x_service_key: str | None = Header(default=Non
     }
 
 
-@app.post("/ads/internal/{ad_id}/payment/confirm",  tags=["Payments Integration"],
-    summary="Confirm advertisement payment",
-    description="Verifies payment details with the Payments service and publishes the advertisement after successful verification."
-)
+@app.post("/ads/internal/{ad_id}/payment/confirm", tags=["Payments Integration"],
+          summary="Confirm advertisement payment",
+          description="Verifies payment details with the Payments service and publishes the advertisement after successful verification."
+          )
 def confirm_payment(ad_id: str, body: dict, x_service_key: str | None = Header(default=None)):
     verify_internal_key(x_service_key)
     if not ObjectId.is_valid(ad_id) or body.get("sourceId") != ad_id:
