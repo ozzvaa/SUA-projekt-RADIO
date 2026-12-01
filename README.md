@@ -81,7 +81,7 @@ The `.env.example` file lists the available settings:
 
 ## Test payments locally
 
-Payments uses Stripe **test mode**. It needs an account's test secret key and a webhook signing secret; the example values in `.env.example` intentionally cannot start the payments container. Keep `.env` private and never commit real keys. No frontend is needed for this test.
+Payments uses Stripe **test mode**. Configure your test secret key in `.env`; Compose starts the Stripe CLI listener and shares its current webhook signing secret with payments automatically. Keep `.env` private and never commit real keys. No frontend is needed for this test.
 
 1. From the repository root, copy `.env.example` to `.env` if you have not already. If `.env` exists, add the new `PAYMENTS_*`, `STRIPE_*` and `CHECKOUT_*` entries from `.env.example` without overwriting your existing JWT key. Generate a separate random `PAYMENTS_INTERNAL_KEY` (at least 32 random bytes). For example in PowerShell:
 
@@ -91,13 +91,7 @@ Payments uses Stripe **test mode**. It needs an account's test secret key and a 
    [Convert]::ToBase64String($bytes)
    ```
 
-2. Put the Stripe **test secret key** (`sk_test_...`) in `STRIPE_SECRET_KEY`. Install the Stripe CLI, authenticate with `stripe login`, and start its forwarding process in a second terminal on your computer:
-
-   ```sh
-   stripe listen --forward-to localhost:9005/payments/webhook
-   ```
-
-   Copy the CLI's `whsec_...` signing secret into `STRIPE_WEBHOOK_SECRET` in `.env`. Keep that terminal open while testing. The CLI secret is for this listener; a configured Dashboard endpoint has its own signing secret.
+2. Put the Stripe **test secret key** (`sk_test_...`) in `STRIPE_SECRET_KEY`. Compose starts the Stripe CLI container using this key; no local `stripe login`, second terminal, or `STRIPE_WEBHOOK_SECRET` entry is needed. You can remove a previous `STRIPE_WEBHOOK_SECRET` entry from your local `.env`.
 
 3. Start or rebuild from the repository root:
 
@@ -107,13 +101,13 @@ Payments uses Stripe **test mode**. It needs an account's test secret key and a 
    docker compose ps
    ```
 
-   If the network already exists, continue. For errors use `docker compose logs -f payments-api ads-api`.
+   If the network already exists, continue. Check `docker compose logs stripe-cli` for `Stripe webhook listener ready` before testing. For errors use `docker compose logs --tail=100 stripe-cli payments-api ads-api`.
 
-4. Open <http://localhost:9001/docs>. Register a user with role `user` and log in. Copy `access_token`. Open <http://localhost:9002/docs>, click **Authorize**, paste the token, then use `POST /ads/create`. Set `cost_class_id` to `cost_short`, `cost_medium`, or `cost_long`; obtain possible tags with `GET /ads/tags`.
+4. Open <http://localhost:9001/docs>. Register or log in with role `user` or `station` and copy `access_token`. Open <http://localhost:9002/docs>, click **Authorize**, paste the token, then use `POST /ads/create`. Set `cost_class_id` to `cost_short`, `cost_medium`, or `cost_long`; obtain possible tags with `GET /ads/tags`.
 
 5. Call `POST /ads/submit/{ad_id}` using the created ad ID and the same token. The response contains `paymentId` and `checkoutUrl`. Open `checkoutUrl` in a browser and use a Stripe test card (for example `4242 4242 4242 4242`, any future expiry and CVC). The local success page is only a redirect notice; the payment is confirmed by the signed webhook.
 
-6. Use `GET /payments/{id}` in <http://localhost:9005/docs> with your token to inspect the status. Once `paid`, `GET /ads/{ad_id}` should show `published`. If the CLI is stopped, webhook confirmation cannot arrive; start the listener again and retry the test with a fresh ad.
+6. Use `GET /payments/{id}` in <http://localhost:9005/docs> with your token to inspect the status. Once `paid`, `GET /ads/{ad_id}` should show `published`. If the listener is not ready, inspect `docker compose logs stripe-cli`; Compose restarts it automatically when it exits.
 
 Payments stores amounts as integer cents in EUR. Ads supplies the authoritative price through its protected quote endpoint. The current `obituaries` folder has only an OpenAPI outline: its team must implement the same quote and confirm contract before obituary checkout works. The API gateway and frontend are not yet implemented; use each service's published port for now.
 

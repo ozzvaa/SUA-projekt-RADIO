@@ -290,8 +290,6 @@ def submit_ad(
     if ad is None or ad.get("owner_id") != str(authentication.user_id):
         raise HTTPException(status_code=404, detail="Advertisement not found")
 
-    if authentication.role != "user":
-        raise HTTPException(status_code=403, detail="Only users can pay for advertisements")
     if ad.get("status", "draft") not in ("draft", "pending"):
         raise HTTPException(status_code=409, detail="Advertisement cannot be submitted for publishing")
 

@@ -1,6 +1,6 @@
 import express, { type Express } from 'express';
 import type Stripe from 'stripe';
-import { config } from '../config.js';
+import { webhookSecret } from '../config.js';
 import { stripe, payments, events } from '../db.js';
 import { HttpError, asyncRoute } from '../errors.js';
 import { notifySource } from '../source.js';
@@ -8,9 +8,10 @@ import { notifySource } from '../source.js';
 export function registerWebhookRoutes(app: Express): void {
 // Stripe requires the unmodified request bytes for signature verification.
 app.post('/payments/webhook', express.raw({ type: 'application/json' }), asyncRoute(async (req, res) => {
+  const secret = webhookSecret();
   let event: Stripe.Event;
   try {
-    event = stripe.webhooks.constructEvent(req.body as Buffer, req.header('stripe-signature') ?? '', config.webhookSecret);
+    event = stripe.webhooks.constructEvent(req.body as Buffer, req.header('stripe-signature') ?? '', secret);
   } catch { throw new HttpError(400, 'Invalid webhook signature'); }
   try {
     await events.insertOne({ id: event.id, receivedAt: new Date() });

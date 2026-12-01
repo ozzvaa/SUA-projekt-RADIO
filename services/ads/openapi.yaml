@@ -204,11 +204,78 @@ paths:
               schema:
                 type: array
                 items: { $ref: '#/components/schemas/CostClass' }
+  /ads/internal/{ad_id}/payment/quote:
+    get:
+      tags: [Advertisements]
+      operationId: getPaymentQuote
+      summary: Return the current price and owner of a payable advertisement
+      description: Internal call from Payments. The price is returned in integer cents.
+      security:
+        - serviceKey: []
+      parameters:
+        - $ref: '#/components/parameters/ResourceId'
+      responses:
+        '200':
+          description: Payable advertisement quote
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sourceId, ownerId, status, amountCents, currency]
+                properties:
+                  sourceId: { type: string }
+                  ownerId: { type: string }
+                  status: { type: string, enum: [draft, pending] }
+                  amountCents: { type: integer, minimum: 1 }
+                  currency: { type: string, enum: [eur] }
+        '401': { description: Invalid service key }
+        '404': { description: Payable advertisement not found }
+        '409': { description: Advertisement has no price }
+  /ads/internal/{ad_id}/payment/confirm:
+    post:
+      tags: [Advertisements]
+      operationId: confirmPayment
+      summary: Publish an advertisement after a verified payment
+      description: Internal call from Payments. Ads verifies the paid record with Payments before publishing.
+      security:
+        - serviceKey: []
+      parameters:
+        - $ref: '#/components/parameters/ResourceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paymentId, sourceId]
+              properties:
+                paymentId: { type: string, format: uuid }
+                sourceId: { type: string }
+                amountCents: { type: integer }
+                currency: { type: string, enum: [eur] }
+      responses:
+        '200':
+          description: Advertisement published or already published by this payment
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [published]
+                properties:
+                  published: { type: boolean }
+        '401': { description: Invalid service key }
+        '404': { description: Advertisement not found }
+        '409': { description: Payment does not match advertisement }
+        '503': { description: Payments verification unavailable }
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
+    serviceKey:
+      type: apiKey
+      in: header
+      name: X-Service-Key
   parameters:
     ResourceId:
       name: ad_id
