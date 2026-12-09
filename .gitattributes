@@ -1,0 +1,2 @@
+services/payments/stripe-listen.sh text eol=lf
+services/payments/stripe-listen.sh text eol=lf
