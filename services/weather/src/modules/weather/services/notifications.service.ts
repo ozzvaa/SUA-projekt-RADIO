@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { correlationHeaders } from '../../../utils/correlation/correlation-context';
 
 @Injectable()
 export class NotificationsService {
@@ -16,7 +17,11 @@ export class NotificationsService {
   async sendWeather(token: string, content: string): Promise<void> {
     const response = await fetch(`${this.notificationsServiceUrl}/notifications`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        ...correlationHeaders(),
+      },
       body: JSON.stringify({ type: 'weather', content }),
     }).catch(() => null);
 

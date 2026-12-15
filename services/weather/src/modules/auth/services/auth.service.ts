@@ -1,5 +1,6 @@
 import { Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { correlationHeaders } from '../../../utils/correlation/correlation-context';
 import { AuthUser } from '../interfaces/auth-user';
 
 interface UsersAuthenticateResponse {
@@ -18,7 +19,7 @@ export class AuthService {
   async authenticate(token: string): Promise<AuthUser> {
     const response = await fetch(`${this.usersServiceUrl}/users/authenticate`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${token}`, ...correlationHeaders() },
     }).catch(() => {
       throw new ServiceUnavailableException('Users service is unavailable');
     });
