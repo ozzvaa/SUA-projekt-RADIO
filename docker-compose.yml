@@ -54,12 +54,18 @@ services:
     environment:
       USERS_DATABASE_URL: ${USERS_DATABASE_URL:-mongodb://users-db:27017/users_db}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      RABBITMQ_HOST: rabbitmq
+      RABBIT_MQ_PORT: ${RABBIT_MQ_PORT:-5672}
+      RABBITMQ_USERNAME: ${RABBITMQ_DEFAULT_USER:-rabbit}
+      RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS:-rabbit}
     ports:
       - "${USERS_API_PORT:-9001}:8000"
     networks:
       - sua-services-network
     depends_on:
       users-db:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
 
   ads-db:
@@ -85,6 +91,10 @@ services:
       ADS_DATABASE_URL: ${ADS_DATABASE_URL:-mongodb://ads-db:27017/ads_db}
       PAYMENTS_API_URL: ${PAYMENTS_API_URL:-http://payments-api:8000}
       PAYMENTS_INTERNAL_KEY: ${PAYMENTS_INTERNAL_KEY}
+      RABBITMQ_HOST: rabbitmq
+      RABBIT_MQ_PORT: ${RABBIT_MQ_PORT:-5672}
+      RABBITMQ_USERNAME: ${RABBITMQ_DEFAULT_USER:-rabbit}
+      RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS:-rabbit}
     ports:
       - "${ADS_API_PORT:-9002}:8000"
     networks:
@@ -94,6 +104,8 @@ services:
         condition: service_healthy
       payments-api:
         condition: service_started
+      rabbitmq:
+        condition: service_healthy
 
   traffic-db:
     image: mongo:8
@@ -317,22 +329,21 @@ services:
     build: ./services/logging
     restart: unless-stopped
     environment:
+      RABBITMQ_HOST: rabbitmq
       RABBIT_MQ_PORT: ${RABBIT_MQ_PORT:-5672}
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
-    ports:
-      - "${USERS_API_PORT:-9001}:8000"
+      RABBITMQ_USERNAME: ${RABBITMQ_DEFAULT_USER:-rabbit}
+      RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS:-rabbit}
     networks:
       - sua-services-network
     depends_on:
-      users-db:
+      rabbitmq:
         condition: service_healthy
 
   logging-db:
     image: mongo:8
     restart: unless-stopped
     ports:
-      - "${LOGGING_DATABASE_PORT:-7001}:27017"
+      - "${LOGGING_DATABASE_PORT:-7008}:27017"
     volumes:
       - logging_mongo_data:/data/db
     healthcheck:

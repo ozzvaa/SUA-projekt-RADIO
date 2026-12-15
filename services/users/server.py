@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from typing import Optional, Literal
 
 import bcrypt
-from fastapi import FastAPI, HTTPException, status, Depends
+from fastapi import FastAPI, HTTPException, status, Depends, Request
 from pydantic import ValidationError
 from pymongo import MongoClient
 from pymongo.errors import DuplicateKeyError
@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from Users.Types import LoginCredentials, UserUpdate, RegisterCredentials, UserResponse, UserDetails, RegisterResponse, \
     JWTResponse, AuthenticateResponse, JWTPayload
 from bson import ObjectId
+from Users.Logging import ServiceLogger
 
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
@@ -66,11 +67,32 @@ app = FastAPI(
     openapi_tags=openapi_tags,
     lifespan=lifespan
 )
+logger = ServiceLogger("UsersService")
+
+
+@app.middleware("http")
+async def correlation_and_logging(request: Request, call_next):
+    correlation_id = logger.correlation_id(request.headers.get("X-Correlation-ID"), "9001")
+    request.state.correlation_id = correlation_id
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        response.headers["X-Correlation-ID"] = correlation_id
+        return response
+    finally:
+        try:
+            logger.log_request(request.url.path, correlation_id, request.method, status_code)
+        except Exception as error:
+            print(f"Failed to publish request log: {error}")
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:8081"],
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Correlation-ID"],
 )
 
 

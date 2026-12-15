@@ -4,7 +4,7 @@ from decimal import Decimal
 from typing import Literal, Optional
 
 import httpx
-from fastapi import FastAPI, HTTPException, Depends, Header
+from fastapi import FastAPI, HTTPException, Depends, Header, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pymongo import MongoClient
 from bson import ObjectId
@@ -13,15 +13,16 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from Ads.Types import CreateAd, UpdateAd, TagModel, CostClass, Ad, AuthenticateResponse, AdResponse
 from Ads.Seed import seed_database
+from Ads.Logging import ServiceLogger
 
 security = HTTPBearer()
 
 
-def get_user(token: str) -> AuthenticateResponse:
+def get_user(token: str, correlation_id: str | None = None) -> AuthenticateResponse:
     try:
         response = app.state.users_api.post(
             "/users/authenticate",
-            headers={"Authorization": f"Bearer {token}"}
+            headers={"Authorization": f"Bearer {token}", "X-Correlation-ID": correlation_id or ""}
         )
 
         response.raise_for_status()
@@ -50,9 +51,10 @@ def get_user(token: str) -> AuthenticateResponse:
 
 
 def get_current_user(
-        credentials: HTTPAuthorizationCredentials = Depends(security)
+        request: Request,
+        credentials: HTTPAuthorizationCredentials = Depends(security),
 ) -> AuthenticateResponse:
-    return get_user(credentials.credentials)
+    return get_user(credentials.credentials, request.state.correlation_id)
 
 
 @asynccontextmanager
@@ -118,11 +120,32 @@ app = FastAPI(
     lifespan=lifespan
 )
 
+logger = ServiceLogger("AdsService")
+
+
+@app.middleware("http")
+async def correlation_and_logging(request: Request, call_next):
+    correlation_id = logger.correlation_id(request.headers.get("X-Correlation-ID"), "9002")
+    request.state.correlation_id = correlation_id
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        response.headers["X-Correlation-ID"] = correlation_id
+        return response
+    finally:
+        try:
+            logger.log_request(request.url.path, correlation_id, request.method, status_code)
+        except Exception as error:
+            print(f"Failed to publish request log: {error}")
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:8081"],
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Correlation-ID"],
 )
 
 
