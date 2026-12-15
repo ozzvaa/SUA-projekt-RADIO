@@ -103,7 +103,8 @@ services:
     volumes:
       - traffic_mongo_data:/data/db
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      test:
+        ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -137,7 +138,8 @@ services:
     volumes:
       - payments_mongo_data:/data/db
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      test:
+        ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -278,7 +280,8 @@ services:
     volumes:
       - obituaries_mongo_data:/data/db
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      test:
+        ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -309,6 +312,30 @@ services:
       notifications-api:
         condition: service_started
 
+  rabbitmq:
+    image: rabbitmq:4-management
+    restart: unless-stopped
+
+    ports:
+      - "5672:5672"
+      - "15672:15672" # UI
+
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
+
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+
+    networks:
+      - sua-services-network
+
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
 volumes:
   users_mongo_data:
   ads_mongo_data:
@@ -318,7 +345,7 @@ volumes:
   traffic_mongo_data:
   obituaries_mongo_data:
   stripe_webhook_secret:
-
+  rabbitmq_data:
 
 networks:
   sua-services-network:
