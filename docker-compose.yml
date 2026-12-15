@@ -233,6 +233,10 @@ services:
       NOTIFICATIONS_SERVICE_URL: ${NOTIFICATIONS_API_URL:-http://notifications-api:8000}
       PUBLIC_URL: http://localhost:${WEATHER_API_PORT:-9003}
       CORS_ORIGINS: http://localhost:${SWAGGER_PORT:-8081}
+      RABBITMQ_HOST: rabbitmq
+      RABBIT_MQ_PORT: ${RABBIT_MQ_PORT:-5672}
+      RABBITMQ_USERNAME: ${RABBITMQ_DEFAULT_USER:-rabbit}
+      RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS:-rabbit}
     ports:
       - "${WEATHER_API_PORT:-9003}:8000"
     networks:
@@ -242,6 +246,8 @@ services:
         condition: service_healthy
       users-api:
         condition: service_started
+      rabbitmq:
+        condition: service_healthy
 
   notifications-db:
     image: postgres:17-alpine
@@ -274,6 +280,10 @@ services:
       USERS_SERVICE_URL: ${USERS_API_URL:-http://users-api:8000}
       PUBLIC_URL: http://localhost:${NOTIFICATIONS_API_PORT:-9004}
       CORS_ORIGINS: http://localhost:${SWAGGER_PORT:-8081}
+      RABBITMQ_HOST: rabbitmq
+      RABBIT_MQ_PORT: ${RABBIT_MQ_PORT:-5672}
+      RABBITMQ_USERNAME: ${RABBITMQ_DEFAULT_USER:-rabbit}
+      RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS:-rabbit}
     ports:
       - "${NOTIFICATIONS_API_PORT:-9004}:8000"
     networks:
@@ -283,6 +293,8 @@ services:
         condition: service_healthy
       users-api:
         condition: service_started
+      rabbitmq:
+        condition: service_healthy
 
   obituaries-db:
     image: mongo:8
