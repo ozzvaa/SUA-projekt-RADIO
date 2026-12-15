@@ -312,6 +312,38 @@ services:
       notifications-api:
         condition: service_started
 
+  
+  logging-api:
+    build: ./services/logging
+    restart: unless-stopped
+    environment:
+      RABBIT_MQ_PORT: ${RABBIT_MQ_PORT:-5672}
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
+    ports:
+      - "${USERS_API_PORT:-9001}:8000"
+    networks:
+      - sua-services-network
+    depends_on:
+      users-db:
+        condition: service_healthy
+
+  logging-db:
+    image: mongo:8
+    restart: unless-stopped
+    ports:
+      - "${LOGGING_DATABASE_PORT:-7001}:27017"
+    volumes:
+      - logging_mongo_data:/data/db
+    healthcheck:
+      test:
+        ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - sua-services-network
+
   rabbitmq:
     image: rabbitmq:4-management
     restart: unless-stopped
@@ -345,6 +377,7 @@ volumes:
   traffic_mongo_data:
   obituaries_mongo_data:
   stripe_webhook_secret:
+  logging_mongo_data:
   rabbitmq_data:
 
 networks:
