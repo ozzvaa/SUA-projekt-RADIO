@@ -341,13 +341,18 @@ services:
     build: ./services/logging
     restart: unless-stopped
     environment:
+      LOGGING_DATABASE_URL: ${LOGGING_DATABASE_URL:-mongodb://logging-db:27017/logging_db}
       RABBITMQ_HOST: rabbitmq
       RABBIT_MQ_PORT: ${RABBIT_MQ_PORT:-5672}
       RABBITMQ_USERNAME: ${RABBITMQ_DEFAULT_USER:-rabbit}
       RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS:-rabbit}
+    ports:
+      - "${LOGGING_API_PORT:-9008}:8000"
     networks:
       - sua-services-network
     depends_on:
+      logging-db:
+        condition: service_healthy
       rabbitmq:
         condition: service_healthy
 
