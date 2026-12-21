@@ -376,65 +376,65 @@ services:
     networks:
       - sua-services-network
 
-  users-heartbeats-db:
-    image: mongo:8
-    restart: unless-stopped
-    ports:
-      - "${USERS_HEARTBEATS_DATABASE_PORT:-7009}:27017"
-    volumes:
-      - users_heartbeats_mongo_data:/data/db
-    healthcheck:
-      test:
-        ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-    networks:
-      - sua-services-network
+  # users-heartbeats-db:
+  #   image: mongo:8
+  #   restart: unless-stopped
+  #   ports:
+  #     - "${USERS_HEARTBEATS_DATABASE_PORT:-7009}:27017"
+  #   volumes:
+  #     - users_heartbeats_mongo_data:/data/db
+  #   healthcheck:
+  #     test:
+  #       ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+  #     interval: 5s
+  #     timeout: 3s
+  #     retries: 10
+  #   networks:
+  #     - sua-services-network
 
-  heartbeat-users-api:
-    build: ./services/heartbeats/heartbeat-users
-    restart: unless-stopped
-    environment:
-      USERS_HEARTBEATS_DATABASE_URL: ${USERS_HEARTBEATS_DATABASE_URL:-mongodb://users-heartbeats-db:27017/users_heartbeats_db}
-      HEARTBEAT_TIMEOUT_SECONDS: ${HEARTBEAT_TIMEOUT_SECONDS:-60}
-    ports:
-      - "${HEARTBEAT_USERS_API_PORT:-9009}:8000"
-    networks:
-      - sua-services-network
-    depends_on:
-      users-heartbeats-db:
-        condition: service_healthy
+  # heartbeat-users-api:
+  #   build: ./services/heartbeats/heartbeat-users
+  #   restart: unless-stopped
+  #   environment:
+  #     USERS_HEARTBEATS_DATABASE_URL: ${USERS_HEARTBEATS_DATABASE_URL:-mongodb://users-heartbeats-db:27017/users_heartbeats_db}
+  #     HEARTBEAT_TIMEOUT_SECONDS: ${HEARTBEAT_TIMEOUT_SECONDS:-60}
+  #   ports:
+  #     - "${HEARTBEAT_USERS_API_PORT:-9009}:8000"
+  #   networks:
+  #     - sua-services-network
+  #   depends_on:
+  #     users-heartbeats-db:
+  #       condition: service_healthy
 
-  ads-heartbeats-db:
-    image: mongo:8
-    restart: unless-stopped
-    ports:
-      - "${ADS_HEARTBEATS_DATABASE_PORT:-7010}:27017"
-    volumes:
-      - ads_heartbeats_mongo_data:/data/db
-    healthcheck:
-      test:
-        ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-    networks:
-      - sua-services-network
+  # ads-heartbeats-db:
+  #   image: mongo:8
+  #   restart: unless-stopped
+  #   ports:
+  #     - "${ADS_HEARTBEATS_DATABASE_PORT:-7010}:27017"
+  #   volumes:
+  #     - ads_heartbeats_mongo_data:/data/db
+  #   healthcheck:
+  #     test:
+  #       ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+  #     interval: 5s
+  #     timeout: 3s
+  #     retries: 10
+  #   networks:
+  #     - sua-services-network
 
-  heartbeat-ads-api:
-    build: ./services/heartbeats/heartbeat-ads
-    restart: unless-stopped
-    environment:
-      ADS_HEARTBEATS_DATABASE_URL: ${ADS_HEARTBEATS_DATABASE_URL:-mongodb://ads-heartbeats-db:27017/ads_heartbeats_db}
-      HEARTBEAT_TIMEOUT_SECONDS: ${HEARTBEAT_TIMEOUT_SECONDS:-60}
-    ports:
-      - "${HEARTBEAT_ADS_API_PORT:-9010}:8000"
-    networks:
-      - sua-services-network
-    depends_on:
-      ads-heartbeats-db:
-        condition: service_healthy
+  # heartbeat-ads-api:
+  #   build: ./services/heartbeats/heartbeat-ads
+  #   restart: unless-stopped
+  #   environment:
+  #     ADS_HEARTBEATS_DATABASE_URL: ${ADS_HEARTBEATS_DATABASE_URL:-mongodb://ads-heartbeats-db:27017/ads_heartbeats_db}
+  #     HEARTBEAT_TIMEOUT_SECONDS: ${HEARTBEAT_TIMEOUT_SECONDS:-60}
+  #   ports:
+  #     - "${HEARTBEAT_ADS_API_PORT:-9010}:8000"
+  #   networks:
+  #     - sua-services-network
+  #   depends_on:
+  #     ads-heartbeats-db:
+  #       condition: service_healthy
 
   rabbitmq:
     image: rabbitmq:4-management
@@ -470,8 +470,8 @@ volumes:
   obituaries_mongo_data:
   stripe_webhook_secret:
   logging_mongo_data:
-  users_heartbeats_mongo_data:
-  ads_heartbeats_mongo_data:
+  # users_heartbeats_mongo_data:
+  # ads_heartbeats_mongo_data:
   rabbitmq_data:
 
 networks:
