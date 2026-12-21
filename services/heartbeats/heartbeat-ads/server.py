@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pymongo import DESCENDING
 
 from Heartbeats.connection import get_client, get_database, get_heartbeats_collection
-from Heartbeats.Types import CreateHeartbeat, Heartbeat, ServiceStatus
+from Heartbeats.Types import CreateHeartbeat, Heartbeat, ServiceName, ServiceStatus
 
 # A service whose last heartbeat is older than this is reported as "down".
 HEARTBEAT_TIMEOUT_SECONDS = int(os.getenv("HEARTBEAT_TIMEOUT_SECONDS", "60"))
@@ -78,7 +78,7 @@ def get_services_status():
 @app.get("/heartbeats/status/{service_name}", response_model=ServiceStatus, tags=["Heartbeats"],
          summary="Get status of one service",
          description="Returns the current status of a single service based on its latest heartbeat.")
-def get_service_status(service_name: str):
+def get_service_status(service_name: ServiceName):
     document = app.state.heartbeats.find_one(
         {"service": service_name}, sort=[("timestamp", DESCENDING)]
     )
@@ -90,7 +90,7 @@ def get_service_status(service_name: str):
 @app.get("/heartbeats/history/{service_name}", response_model=list[Heartbeat], tags=["Heartbeats"],
          summary="Get heartbeat history of one service",
          description="Returns the heartbeats of a single service, newest first.")
-def get_service_history(service_name: str, limit: int = Query(100, ge=1, le=1000)):
+def get_service_history(service_name: ServiceName, limit: int = Query(100, ge=1, le=1000)):
     documents = app.state.heartbeats.find(
         {"service": service_name}, sort=[("timestamp", DESCENDING)], limit=limit
     )
