@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timedelta, timezone
 import os
 import jwt
@@ -15,6 +16,7 @@ from Users.Types import LoginCredentials, UserUpdate, RegisterCredentials, UserR
     JWTResponse, AuthenticateResponse, JWTPayload
 from bson import ObjectId
 from Users.Logging import ServiceLogger
+from Users.Heartbeat import heartbeat_loop
 
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
@@ -45,7 +47,9 @@ async def lifespan(app: FastAPI):
         "expires_at",
         expireAfterSeconds=0
     )
+    heartbeat_task = asyncio.create_task(heartbeat_loop("users"))
     yield
+    heartbeat_task.cancel()
     app.state.mongo_client.close()
 
 

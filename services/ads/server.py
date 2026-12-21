@@ -1,3 +1,4 @@
+import asyncio
 import os
 import hmac
 from decimal import Decimal
@@ -14,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from Ads.Types import CreateAd, UpdateAd, TagModel, CostClass, Ad, AuthenticateResponse, AdResponse
 from Ads.Seed import seed_database
 from Ads.Logging import ServiceLogger
+from Ads.Heartbeat import heartbeat_loop
 
 security = HTTPBearer()
 
@@ -91,7 +93,9 @@ async def lifespan(app: FastAPI):
 
     # Seed initial data
     seed_database(app.state.mongo_client.get_database())
+    heartbeat_task = asyncio.create_task(heartbeat_loop("ads"))
     yield
+    heartbeat_task.cancel()
     app.state.users_api.close()
     app.state.payments_api.close()
     app.state.mongo_client.close()

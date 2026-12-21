@@ -54,6 +54,8 @@ services:
     environment:
       USERS_DATABASE_URL: ${USERS_DATABASE_URL:-mongodb://users-db:27017/users_db}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      HEARTBEAT_MONITOR_URLS: ${HEARTBEAT_MONITOR_URLS:-http://heartbeat-users-api:8000,http://heartbeat-ads-api:8000}
+      HEARTBEAT_INTERVAL_SECONDS: ${HEARTBEAT_INTERVAL_SECONDS:-30}
       RABBITMQ_HOST: rabbitmq
       RABBIT_MQ_PORT: ${RABBIT_MQ_PORT:-5672}
       RABBITMQ_USERNAME: ${RABBITMQ_DEFAULT_USER:-rabbit}
@@ -91,6 +93,8 @@ services:
       ADS_DATABASE_URL: ${ADS_DATABASE_URL:-mongodb://ads-db:27017/ads_db}
       PAYMENTS_API_URL: ${PAYMENTS_API_URL:-http://payments-api:8000}
       PAYMENTS_INTERNAL_KEY: ${PAYMENTS_INTERNAL_KEY}
+      HEARTBEAT_MONITOR_URLS: ${HEARTBEAT_MONITOR_URLS:-http://heartbeat-users-api:8000,http://heartbeat-ads-api:8000}
+      HEARTBEAT_INTERVAL_SECONDS: ${HEARTBEAT_INTERVAL_SECONDS:-30}
       RABBITMQ_HOST: rabbitmq
       RABBIT_MQ_PORT: ${RABBIT_MQ_PORT:-5672}
       RABBITMQ_USERNAME: ${RABBITMQ_DEFAULT_USER:-rabbit}
